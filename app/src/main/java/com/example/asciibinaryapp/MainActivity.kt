@@ -8,7 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PersistableBundle
 import android.widget.Toast
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -34,9 +34,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.asciibinaryapp.ui.theme.ToolboxTheme
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
+    private lateinit var gate: AppLock
+
+    override fun onStop() {
+        gate.lock()
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        gate = AppLock(this)
         val preferences = getSharedPreferences("appearance", MODE_PRIVATE)
         setContent {
             val systemDark = isSystemInDarkTheme()
@@ -47,10 +55,11 @@ class MainActivity : ComponentActivity() {
             }
             ToolboxTheme(darkTheme = dark) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    ToolboxScreen(dark) {
+                    Workbench(gate, dark) {
                         dark = !dark
                         preferences.edit().putBoolean("dark", dark).apply()
                     }
+                    LockScreen(gate) { finish() }
                 }
             }
         }
@@ -58,7 +67,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun ToolboxScreen(dark: Boolean, onToggle: () -> Unit) {
+internal fun ToolboxScreen(dark: Boolean, onToggle: () -> Unit) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     var mode by rememberSaveable { mutableStateOf(Mode.ASCII) }
@@ -180,7 +189,7 @@ private fun clipboardText(context: Context): String? {
     return if (clip.itemCount > 0) clip.getItemAt(0).text?.toString() else null
 }
 
-private fun copyResult(context: Context, value: String) {
+internal fun copyResult(context: Context, value: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     val clip = ClipData.newPlainText("Toolbox result", value)
     if (Build.VERSION.SDK_INT >= 33) {
