@@ -91,10 +91,14 @@ jobs:
         run: |
           set -euo pipefail
           export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
           image="system-images;android-35;google_apis;x86_64"
-          sdkmanager --install "emulator" "$image" >/dev/null
+          sdkmanager --install "emulator" "platform-tools" "$image" >/dev/null
           avdmanager create avd --name toolbox --package "$image" --device pixel_6 <<< no
-          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          if [[ ! -w /dev/kvm ]]; then
+            sudo chgrp "$(id -gn)" /dev/kvm
+            sudo chmod g+rw /dev/kvm
+          fi
           "$ANDROID_HOME/emulator/emulator" -avd toolbox -no-window -no-audio -no-boot-anim \
             -no-snapshot -gpu swiftshader_indirect -no-metrics > "$RUNNER_TEMP/emulator.log" 2>&1 &
           trap 'adb emu kill || true' EXIT
