@@ -1,6 +1,7 @@
 name: Android checks
 
 on:
+  workflow_dispatch:
   push:
     paths:
       - 'app/**'
@@ -42,3 +43,37 @@ jobs:
               test = ET.parse(report).getroot()
               print(test.get('name'), {k: test.get(k) for k in ('tests', 'failures', 'errors', 'skipped')})
           PY
+      - name: Verify the installable debug APK
+        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          cp app/build/outputs/apk/debug/app-debug.apk Toolbox-debug.apk
+          "$tools/apksigner" verify --verbose --print-certs Toolbox-debug.apk
+          "$tools/aapt" dump badging Toolbox-debug.apk > "$RUNNER_TEMP/toolbox-badging.txt"
+          grep -F "package: name='com.example.asciibinaryapp'" "$RUNNER_TEMP/toolbox-badging.txt"
+          grep -E '^(sdkVersion:|targetSdkVersion:|application-label:|launchable-activity:)' "$RUNNER_TEMP/toolbox-badging.txt"
+          sha256sum Toolbox-debug.apk
+      - name: Save the APK for phone testing
+        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+        id: apk
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: Toolbox-debug.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 90
+      - name: Add the verified APK to the run summary
+        if: steps.apk.outcome == 'success'
+        env:
+          APK_URL: ${{ steps.apk.outputs.artifact-url }}
+          ARTIFACT_DIGEST: ${{ steps.apk.outputs.artifact-digest }}
+        run: |
+          checksum=$(sha256sum Toolbox-debug.apk | cut -d' ' -f1)
+          test "$checksum" = "${ARTIFACT_DIGEST#sha256:}"
+          {
+            echo "### Toolbox for Android"
+            echo "[Download Toolbox-debug.apk]($APK_URL) · Debug build for testing"
+            echo
+            echo "SHA-256: `$checksum`"
+          } >> "$GITHUB_STEP_SUMMARY"
