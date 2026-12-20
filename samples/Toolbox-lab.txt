@@ -1,0 +1,10 @@
+10:00:00 Failed password for demo from 192.0.2.18
+10:01:10 Failed password for demo from 192.0.2.18
+10:01:30 Failed password for guest from 198.51.100.42
+10:01:50 Accepted password for guest from 198.51.100.42
+10:02:00 Failed password for demo from 192.0.2.18
+10:03:00 Failed password for demo from 192.0.2.18
+10:04:00 Failed password for demo from 192.0.2.18
+10:05:00 Accepted password for demo from 192.0.2.18
+10:06:00 Reference https://example.org/training
+10:06:10 Sample SHA-256 ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
