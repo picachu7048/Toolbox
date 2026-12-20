@@ -2,12 +2,17 @@ package com.example.asciibinaryapp
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
 class ToolboxScreenTest {
     @get:Rule
     val screen = createAndroidComposeRule<MainActivity>()
+
+    @Before fun openConverter() {
+        screen.onNodeWithText("Converter").performClick()
+    }
 
     private fun tap(text: String) {
         screen.onNodeWithText(text).performScrollTo().performClick()

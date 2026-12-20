@@ -40,6 +40,15 @@ import androidx.compose.ui.unit.sp
 
 // The paths share a 24-unit grid. Only the theme button needs a standalone spoken label.
 internal enum class Glyph(val data: String) {
+    Home("M3 10L12 3L21 10V20H14V14H10V20H3Z"),
+    Tools("M4 4H10V10H4Z M14 4H20V10H14Z M4 14H10V20H4Z M14 14H20V20H14Z"),
+    Cases("M3 6Q3 4 5 4H10L13 7H19Q21 7 21 9V18Q21 20 19 20H5Q3 20 3 18Z M3 10H21"),
+    Shield("M12 3L20 6V11Q20 18 12 21Q4 18 4 11V6Z M8 12L11 15L16 9"),
+    File("M5 3H14L19 8V21H5Z M14 3V8H19 M9 12H15 M9 16H13"),
+    Link("M10 14A5 5 0 0 0 17 14L20 11A5 5 0 0 0 13 4L11 6 M14 10A5 5 0 0 0 7 10L4 13A5 5 0 0 0 11 20L13 18"),
+    Search("M17 10A7 7 0 1 1 3 10A7 7 0 0 1 17 10 M15 15L21 21"),
+    Hash("M9 3L6 21 M18 3L15 21 M4 9H21 M3 15H20"),
+    Lock("M5 10H19V21H5Z M8 10V7A4 4 0 0 1 16 7V10 M12 14V17"),
     Moon("M21 13 A9 9 0 1 1 11 3 A7 7 0 0 0 21 13 Z"),
     Sun("M16 12 A4 4 0 1 1 8 12 A4 4 0 1 1 16 12 Z M12 2V4 M12 20V22 M2 12H4 M20 12H22 M5 5L6.5 6.5 M17.5 17.5L19 19 M5 19L6.5 17.5 M17.5 6.5L19 5"),
     Forward("M4 12H20 M14 6L20 12L14 18"),
@@ -62,7 +71,7 @@ internal fun Mark(icon: Glyph, color: Color = LocalContentColor.current) {
 }
 
 @Composable
-internal fun BrandBar(dark: Boolean, onToggle: () -> Unit) {
+internal fun BrandBar(dark: Boolean, onToggle: () -> Unit, subtitle: String = "Text converter") {
     val palette = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically) {
         Image(painterResource(R.drawable.ic_toolbox), null, Modifier.size(46.dp))
@@ -70,7 +79,7 @@ internal fun BrandBar(dark: Boolean, onToggle: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(stringResource(R.string.app_name), fontWeight = FontWeight.Bold,
                 fontSize = 24.sp, letterSpacing = (-0.7).sp)
-            Text("Text converter", style = MaterialTheme.typography.bodySmall,
+            Text(subtitle, style = MaterialTheme.typography.bodySmall,
                 color = palette.onSurfaceVariant)
         }
         val label = if (dark) "Switch to light mode" else "Switch to dark mode"
