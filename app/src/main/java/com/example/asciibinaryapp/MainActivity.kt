@@ -10,11 +10,17 @@ import android.os.PersistableBundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.horizontalScroll
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -23,21 +29,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.asciibinaryapp.ui.theme.AsciiBinaryAppTheme
+import androidx.compose.ui.unit.sp
+import com.example.asciibinaryapp.ui.theme.ToolboxTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val preferences = getSharedPreferences("appearance", MODE_PRIVATE)
         setContent {
             val systemDark = isSystemInDarkTheme()
-            var dark by rememberSaveable { mutableStateOf(systemDark) }
-            AsciiBinaryAppTheme(darkTheme = dark) {
-                Surface(Modifier.fillMaxSize()) {
-                    ToolboxScreen(dark) { dark = it }
+            var dark by rememberSaveable { mutableStateOf(preferences.getBoolean("dark", systemDark)) }
+            LaunchedEffect(dark) {
+                val style = if (dark) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0x66101D32)
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+            }
+            ToolboxTheme(darkTheme = dark) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    ToolboxScreen(dark) {
+                        dark = !dark
+                        preferences.edit().putBoolean("dark", dark).apply()
+                    }
                 }
             }
         }
@@ -45,7 +58,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun ToolboxScreen(dark: Boolean, onDarkChange: (Boolean) -> Unit) {
+private fun ToolboxScreen(dark: Boolean, onToggle: () -> Unit) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     var mode by rememberSaveable { mutableStateOf(Mode.ASCII) }
@@ -62,124 +75,109 @@ private fun ToolboxScreen(dark: Boolean, onDarkChange: (Boolean) -> Unit) {
         problem = null
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .safeDrawingPadding()
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text("Toolbox", style = MaterialTheme.typography.headlineMedium)
-        Setting("Dark Mode", dark, onDarkChange)
-        Setting("Reverse Mode", reverse) {
-            reverse = it
-            resetResult()
+    fun edit(value: String) {
+        input = value
+        resetResult()
+    }
+
+    fun convert() {
+        focus.clearFocus()
+        try {
+            result = TextConverter.convert(input, mode, reverse)
+            problem = null
+            val direction = if (reverse) "Decode" else "Encode"
+            history.add(0, direction + " · " + mode.label)
+            if (history.size > 3) history.removeAt(history.lastIndex)
+        } catch (e: IllegalArgumentException) {
+            result = null
+            problem = e.message ?: "Check your input."
         }
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+    }
+
+    Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier.widthIn(max = 580.dp).fillMaxWidth()
+                .verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Mode.entries.forEach { item ->
-                FilterChip(
-                    selected = item == mode,
-                    onClick = {
-                        if (mode != item) {
-                            mode = item
-                            resetResult()
-                        }
-                    },
-                    label = { Text(item.label) }
-                )
-            }
-        }
-        OutlinedTextField(
-            value = input,
-            onValueChange = {
-                input = it
-                resetResult()
-            },
-            modifier = Modifier.fillMaxWidth().testTag("input"),
-            label = { Text(if (reverse) mode.label + " input" else "Text") },
-            placeholder = { Text(if (reverse) mode.example else "SOC") },
-            supportingText = {
-                val hint = when {
-                    reverse -> "Example: " + mode.example
-                    mode == Mode.ASCII -> "7-bit ASCII characters only"
-                    else -> "Text is encoded as UTF-8."
-                }
-                Text(problem ?: hint, modifier = Modifier.testTag("feedback"))
-            },
-            isError = problem != null,
-            minLines = 3,
-            maxLines = 7
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Button(
-                onClick = {
-                    focus.clearFocus()
+            BrandBar(dark, onToggle)
+            Direction(reverse) {
+                if (reverse != it) {
+                    reverse = it
                     resetResult()
-                    try {
-                        result = TextConverter.convert(input, mode, reverse)
-                        val direction = if (reverse) "Decode" else "Encode"
-                        history.add(0, direction + " · " + mode.label)
-                        if (history.size > 3) history.removeAt(history.lastIndex)
-                    } catch (e: IllegalArgumentException) {
-                        problem = e.message ?: "Check your input."
-                    }
-                },
-                modifier = Modifier.weight(1f)
-            ) { Text("Convert") }
-            TextButton(onClick = {
-                input = ""
-                resetResult()
-            }) { Text("Clear") }
-        }
-
-        result?.let { value ->
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Result", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        value,
-                        fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.testTag("result")
-                    )
-                    if (value.isBlank()) Text("This result contains only whitespace.")
-                    Row {
-                        TextButton(onClick = { copyResult(context, value) }) { Text("Copy") }
-                        TextButton(onClick = {
-                            input = value
-                            reverse = !reverse
-                            resetResult()
-                        }) { Text("Use as input") }
-                    }
                 }
             }
-        }
-
-        if (history.isNotEmpty()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Recent conversions", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                TextButton(onClick = { history.clear() }) { Text("Clear history") }
+            Formats(mode) {
+                if (mode != it) {
+                    mode = it
+                    resetResult()
+                }
             }
-            history.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            InputCard(
+                value = input,
+                title = if (reverse) mode.label + " input" else "Plain text",
+                placeholder = if (reverse) mode.example else "Type or paste text here",
+                problem = problem,
+                onEdit = ::edit,
+                onPaste = {
+                    val text = clipboardText(context)
+                    if (!text.isNullOrEmpty()) edit(text)
+                    else Toast.makeText(context, "No text to paste", Toast.LENGTH_SHORT).show()
+                }
+            )
+            Button(
+                onClick = ::convert,
+                shape = RoundedCornerShape(17.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            ) {
+                Mark(Glyph.Convert)
+                Spacer(Modifier.width(10.dp))
+                Text("Convert", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            }
+            if (input.isEmpty()) ExampleCard(mode, reverse, ::edit)
+            AnimatedVisibility(
+                visible = result != null,
+                enter = fadeIn(tween(160)) + slideInVertically(tween(200)) { minOf(it, 144) / 6 },
+                exit = ExitTransition.None
+            ) {
+                result?.let { value ->
+                    ResultCard(
+                        value,
+                        onCopy = { copyResult(context, value) },
+                        onReuse = {
+                            reverse = !reverse
+                            edit(value)
+                        }
+                    )
+                }
+            }
+            if (history.isNotEmpty()) RecentConversions(history) { history.clear() }
         }
     }
 }
 
 @Composable
-private fun Setting(label: String, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().toggleable(
-            value = enabled, role = Role.Switch, onValueChange = onChange
-        ),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(label, modifier = Modifier.weight(1f))
-        Switch(checked = enabled, onCheckedChange = null)
+private fun RecentConversions(history: List<String>, onClear: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Recent conversions", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            TextButton(onClick = onClear) { Text("Clear history") }
+        }
+        history.forEach { entry ->
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
+                Mark(Glyph.History, MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(10.dp))
+                Text(entry, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
     }
+}
+
+// User-initiated only. Never resolve a URI or launch an intent from a clip.
+private fun clipboardText(context: Context): String? {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    val clip = clipboard.primaryClip ?: return null
+    return if (clip.itemCount > 0) clip.getItemAt(0).text?.toString() else null
 }
 
 private fun copyResult(context: Context, value: String) {
