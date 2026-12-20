@@ -1,43 +1,87 @@
-# Toolbox
+# Toolbox 2.0
 
-An Android text encoder and decoder built with **Kotlin** and **Jetpack Compose**. Compare character codes and UTF-8 bytes, reverse a conversion, or inspect a Base64 string locally. The app does not request internet access.
+An offline Android toolkit for reviewing security training logs and documenting incidents. Import a small text file, inspect the evidence, classify an incident and export a report. Built with Kotlin, Jetpack Compose, SQLite and AndroidX Biometric.
 
-[Install on Android](#install-on-android) · [Try an example](#try-an-example) · [Input formats](#input-formats) · [Build and run](#build-and-run) · [Tests](#tests) · [Converter source](app/src/main/java/com/example/asciibinaryapp/TextConverter.kt)
+[Install](#install-on-android) · [Try a case](#try-a-case) · [Tools](#tools) · [Project design](docs/PROJECT.md) · [Build](#build-and-run) · [Tests](#tests)
 
 ## Install on Android
 
-**[Download Toolbox-debug.apk](https://github.com/picachu7048/Toolbox/actions/runs/50673035913/artifacts/17384209889)** · [Build and SHA-256 checksum](https://github.com/picachu7048/Toolbox/actions/runs/50673035913)
+**[Download Toolbox-debug.apk](https://github.com/picachu7048/Toolbox/actions/runs/50677548495/artifacts/17386009068)** · [Verified Android build](https://github.com/picachu7048/Toolbox/actions/runs/50677548495)
 
-Version 1.1 (build 2) · Android 5.0 (API 21) or later · Debug build for testing · Link expires 20 March 2027 (UTC)
+Version 2.0 (build 3) · Android 5.0 or later · Debug APK for testing · Link expires 20 March 2027 (UTC)
 
-1. Sign in to GitHub in your phone's browser before downloading.
-2. Open the APK in **Downloads** and choose **Install**.
-3. Open **Toolbox**. Look for the mint toolbox with code brackets on a navy background.
+1. Sign in to GitHub on your phone, download the APK and open it from **Downloads**.
+2. If Android asks for permission to install from that browser or file manager, grant it only for this installation. Leave Play Protect enabled.
+3. Open **Toolbox** from the launcher. The home screen shows the case overview.
 
-If Android asks for permission to install from the browser or file manager, allow it only for this installation, then turn it off again. Leave Play Protect enabled.
+**Upgrading from the 1.1 test build**
 
-**Upgrading from the 1.0 test APK**
-
-The application ID is unchanged, but the 1.1 APK uses a different debug signing key. If you installed the earlier GitHub build, save any text you need, uninstall the old **AsciiBinaryApp** test copy and install **Toolbox**. Uninstalling clears local app data.
-
-**Quick check**
-
-Choose **Encode** and **Hex**, enter `नमस्ते 🔍` and tap **Convert**. Tap **Use as input** to switch to **Decode**, then **Convert** again. The result should exactly match the original text.
+This APK has the same Android application ID and a different debug signing key. Save anything you need, uninstall the old test copy, then install version 2.0. Uninstalling clears local app data. Export any saved cases before replacing a 2.0 installation.
 
 <details>
-<summary>Verify this download or get a fresh build</summary>
+<summary>Verify the APK or find a fresh build</summary>
 
-The SHA-256 checksum for this APK is `9e3848f17c0da4b78323e70c0f60be10411c1841d492db8b2387449dccadb0fc`.
+SHA-256 of this download
 
-GitHub keeps each APK for up to 90 days. For a newer build or an expired link, open [Android checks](https://github.com/picachu7048/Toolbox/actions/workflows/android.yml?query=branch%3Amaster), choose a successful `master` run and download the APK under **Artifacts**. The repository owner can also select **Run workflow** on `master` to generate a fresh build.
+```text
+352985c0e339b0f2db35b6e446a003e5959244070c8387c4e2431e01a116ab37
+```
+
+GitHub retains this artifact for up to 90 days. For another build, open [Android checks](https://github.com/picachu7048/Toolbox/actions/workflows/android.yml?query=branch%3Amaster) and select a successful master run that includes the APK. Check its own digest before installation. A new build may have a different debug certificate.
 
 </details>
 
-## Try an example
+## Try a case
 
-Suppose a training log contains `U09D`. Choose **Decode** and **Base64**. Enter `U09D` or tap **Try example** with the input empty, then tap **Convert**. The result is `SOC`.
+1. Choose **Home → Try example → Analyze log**. The synthetic log contains five failed logins followed by a successful login from the same source. The app flags it for high-priority review.
+2. Check the events before deciding whether the alert is genuine. Tap **Create incident**. The draft includes counts without the raw log.
+3. Set the severity, add a sanitized note and choose **Pending**, **True positive** or **False positive**. Tap **Save incident**.
+4. In **Cases**, search for the incident, tap it to edit, and mark it closed when appropriate. **Save PDF** and **Save CSV** export the filtered list.
+5. Return to **Home** to compare open and closed totals. High risk counts open high-severity cases. The severity chart covers all saved cases.
 
-Tap **Use as input**. Toolbox moves the result into the text field and switches direction. Select **Binary** and tap **Convert** to get the three UTF-8 bytes for `SOC`.
+The [design notes](docs/PROJECT.md) cover the data flow, schema, acceptance checks and a demonstration with a different source address.
+
+### Import a training file
+
+Open [Toolbox-lab.txt](samples/Toolbox-lab.txt) and choose **Download raw file**. Import it under **Tools → Log analysis**. Expect 10 lines, 6 failures, 2 successes, 2 distinct IPv4 addresses, 1 URL and 1 hash candidate. Only 192.0.2.18 matches the high-priority rule.
+
+Use **File integrity** with SHA-256 to check the raw file. Its digest differs from the example hash inside the log. Editing the text or changing line endings will also change the result.
+
+```text
+55c3c0fd843b900b0944fdf500d39835bc225b1b8578a2a88501f43db69ac119
+```
+
+## Tools
+
+| Feature | What it does |
+| --- | --- |
+| Log analysis | Reviews ordered login events pasted as text or imported from a UTF-8 file up to 64 KiB |
+| IOC extractor | Deduplicates IPv4 addresses, HTTP(S) URLs and 32, 40, 64 or 128 digit hexadecimal candidates |
+| URL review | Checks the parsed host, user information, HTTP, literal IPs, punycode, port, length and subdomains locally |
+| Hash generator | Calculates SHA-256 or SHA-512 for exact UTF-8 text |
+| File integrity | Streams a selected file and compares its digest with your trusted reference |
+| Password strength | Shows length and pattern feedback for a masked, fictional sample |
+| Converter | Encodes and decodes ASCII, Binary, Hex, Decimal and Base64 |
+| Cases | Stores reviewed incidents locally in SQLite with search, status filters and PDF or CSV export |
+| App lock | Offers biometric or device credential authentication on supported devices |
+
+### How to interpret the results
+
+The log analyzer expects oldest-first plain text. It recognizes a limited set of login phrases and numeric events 4625 and 4624. It uses the first valid IPv4 per line and counts failures since the last success for that address. Five failures give medium priority. A later success from the same source raises the review priority to high. There is no time window or account matching. Investigate shared addresses and ambiguous lines manually.
+
+The app lists up to 40 candidates per type and counts the full set. An extracted string is only a lead. A URL with no flags can still be malicious. A digest match only establishes agreement with the supplied reference.
+
+### Privacy and responsible use
+
+- Analyze only your own data, authorized evidence or training samples. Use fictional password examples. Toolbox does not contact websites, query reputation feeds or request internet access.
+- The document picker can present cloud providers. Choose a local folder to keep files on the phone.
+- Only explicitly saved cases go into the private database. Drafts and tool inputs can be lost on rotation or recreation. The converter history keeps the last three modes and directions in memory.
+- Enable **App lock** on Home after setting up a supported biometric or screen lock. Authentication is required for lock changes and after leaving the app. Screen capture is restricted while the lock is enabled.
+- The access gate does not encrypt the database or exported reports. Keep secrets out of notes and clipboard data. Shared exports remain available after you delete a case. Uninstalling removes the local register.
+
+## Converter
+
+Open **Converter → Decode → Base64**, enter `U09D` and tap **Convert**. The result is `SOC`. Tap **Use as input** to reverse direction, select **Binary**, and convert again.
 
 ```text
 01010011 01001111 01000011
@@ -71,13 +115,6 @@ Toolbox checks that each label matches its numeric value. Legacy Hex and Decimal
 - `FF` represents a byte that cannot stand alone in UTF-8. Toolbox decodes text and cannot open arbitrary binary files.
 - For binary input saved by older versions, re-encode the original non-ASCII text. The new decoder expects eight bits per UTF-8 byte.
 
-## Privacy and controls
-
-- **Clear** removes the current input, result and error. **Clear history** removes the recent activity list.
-- History keeps only the mode and direction of the last three successful conversions in memory. It stores no input or output previews.
-- **Paste** reads plain text when you tap it in an empty field. **Copy** sends the result to the system clipboard. Clearing the screen leaves the clipboard unchanged. Use only data you have permission to inspect, and avoid entering secrets. Base64 provides no confidentiality.
-- Tap the moon or sun in the top bar to switch themes. Toolbox remembers this preference on the device.
-
 ## Build and run
 
 ```sh
@@ -98,13 +135,13 @@ The debug APK appears at `app/build/outputs/apk/debug/app-debug.apk` after a suc
 
 ## Tests
 
-[Android 15 test run for 1.1](https://github.com/picachu7048/Toolbox/actions/runs/50672349021) · 11 JVM tests and 4 Compose tests passed.
+[Android 15 validation](https://github.com/picachu7048/Toolbox/actions/runs/50676937039) · 21 JVM tests and 9 Android tests passed.
 
 | Check | Windows PowerShell | macOS or Linux |
 | --- | --- | --- |
-| JVM converter tests | `.\gradlew.bat :app:testDebugUnitTest` | `sh ./gradlew :app:testDebugUnitTest` |
-| Compose tests on a connected device or emulator | `.\gradlew.bat :app:connectedDebugAndroidTest` | `sh ./gradlew :app:connectedDebugAndroidTest` |
+| JVM tests | `.\gradlew.bat :app:testDebugUnitTest` | `sh ./gradlew :app:testDebugUnitTest` |
+| Android tests | `.\gradlew.bat :app:connectedDebugAndroidTest` | `sh ./gradlew :app:connectedDebugAndroidTest` |
 
-The [JVM suite](app/src/test/java/com/example/asciibinaryapp/TextConverterTest.kt) covers known values, all 128 ASCII codes, multilingual text, emoji, malformed data and legacy assignments. The [Compose tests](app/src/androidTest/java/com/example/asciibinaryapp/ToolboxScreenTest.kt) cover examples, theme changes, result reuse, invalid input, history limits and clearing.
+The [unit tests](app/src/test/java/com/example/asciibinaryapp) cover conversions, event correlation, format validation, URL review and digest comparisons. The [instrumentation tests](app/src/androidTest/java/com/example/asciibinaryapp) exercise UI flows, database persistence, bounded file input and report generation. Run them on a dedicated test device or emulator with no personal data.
 
-[GitHub Actions](.github/workflows/android.yml) runs the JVM tests and builds the debug and device-test APKs. On `master`, it also verifies the debug APK signature and checks the uploaded file's SHA-256 digest. On pull requests and manual runs, the device job runs the Compose tests on an Android 15 emulator and captures the opening screen. Check the workflow artifacts for the screenshot and test report.
+[GitHub Actions](.github/workflows/android.yml) builds the app and runs the JVM tests. Pull requests and manual runs also use an Android 15 emulator. The master build verifies the APK signature, launcher label and artifact digest. Check biometric enrollment, lock behavior, the document picker and exported reports on the intended physical phone before relying on them.
