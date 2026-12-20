@@ -52,6 +52,7 @@ jobs:
           "$tools/apksigner" verify --verbose --print-certs Toolbox-debug.apk
           "$tools/aapt" dump badging Toolbox-debug.apk > "$RUNNER_TEMP/toolbox-badging.txt"
           grep -F "package: name='com.example.asciibinaryapp'" "$RUNNER_TEMP/toolbox-badging.txt"
+          grep -Fx "application-label:'Toolbox'" "$RUNNER_TEMP/toolbox-badging.txt"
           grep -E '^(sdkVersion:|targetSdkVersion:|application-label:|launchable-activity:)' "$RUNNER_TEMP/toolbox-badging.txt"
           sha256sum Toolbox-debug.apk
       - name: Save the APK for phone testing
@@ -77,3 +78,44 @@ jobs:
             echo
             echo "SHA-256: `$checksum`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  device:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Run Compose tests on Android 15
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          image="system-images;android-35;google_apis;x86_64"
+          sdkmanager --install "emulator" "$image" >/dev/null
+          avdmanager create avd --name toolbox --package "$image" --device pixel_6 <<< no
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          "$ANDROID_HOME/emulator/emulator" -avd toolbox -no-window -no-audio -no-boot-anim \
+            -no-snapshot -gpu swiftshader_indirect -no-metrics > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          timeout 240 adb wait-for-device || { tail -50 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          adb shell input keyevent 82
+          sh ./gradlew --no-daemon :app:assembleDebug :app:connectedDebugAndroidTest
+          adb install -r app/build/outputs/apk/debug/app-debug.apk
+          adb shell am start -W -n com.example.asciibinaryapp/.MainActivity
+          timeout 25 bash -c 'until adb shell uiautomator dump /sdcard/toolbox.xml >/dev/null && adb shell cat /sdcard/toolbox.xml | grep -q "Try example"; do sleep 1; done'
+          adb exec-out screencap -p > Toolbox.png
+      - name: Save the emulator preview
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: Toolbox.png
+          archive: false
+          retention-days: 7
+      - name: Upload device test reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compose-reports
+          path: app/build/reports/androidTests/connected/
+          retention-days: 7
