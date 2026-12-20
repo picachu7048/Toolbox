@@ -1,0 +1,44 @@
+name: Android checks
+
+on:
+  push:
+    paths:
+      - 'app/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - 'gradlew'
+      - '.github/workflows/android.yml'
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Run JVM tests and compile the app and device tests
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          sh ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Report unit test counts
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import xml.etree.ElementTree as ET
+
+          for report in pathlib.Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml"):
+              test = ET.parse(report).getroot()
+              print(test.get('name'), {k: test.get(k) for k in ('tests', 'failures', 'errors', 'skipped')})
+          PY

@@ -1,0 +1,62 @@
+package com.example.asciibinaryapp
+
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import org.junit.Rule
+import org.junit.Test
+
+class ToolboxScreenTest {
+    @get:Rule
+    val screen = createAndroidComposeRule<MainActivity>()
+
+    private fun tap(text: String) {
+        screen.onNodeWithText(text).performScrollTo().performClick()
+    }
+
+    private fun enter(text: String) {
+        screen.onNodeWithTag("input").performScrollTo().performTextReplacement(text)
+    }
+
+    @Test fun roundTripsTextAndClearsHistoryWithoutStoringThePayload() {
+        tap("Hex")
+        enter("SOC")
+        tap("Convert")
+        screen.onNodeWithTag("result").assertTextEquals("53 4F 43")
+        tap("Use as input")
+        screen.onNodeWithTag("result").assertDoesNotExist()
+        tap("Convert")
+        screen.onNodeWithTag("result").assertTextEquals("SOC")
+        tap("Clear")
+        screen.onNodeWithText("SOC", substring = true, ignoreCase = false)
+            .assertDoesNotExist()
+        screen.onNodeWithText("Encode · Hex").assertExists()
+        screen.onNodeWithText("Decode · Hex").assertExists()
+        tap("Clear history")
+        screen.onNodeWithText("Recent conversions").assertDoesNotExist()
+        screen.onNodeWithText("Encode · Hex").assertDoesNotExist()
+    }
+
+    @Test fun invalidInputShowsAnErrorAndNeverCreatesAHistoryEntry() {
+        tap("Binary")
+        tap("Reverse Mode")
+        enter("01000001 bad 01000010")
+        tap("Convert")
+        screen.onNodeWithText("position 2", substring = true, useUnmergedTree = true).assertExists()
+        screen.onNodeWithTag("result").assertDoesNotExist()
+        screen.onNodeWithText("Recent conversions").assertDoesNotExist()
+        enter("01000001")
+        tap("Convert")
+        screen.onNodeWithTag("result").assertTextEquals("A")
+        tap("Hex")
+        screen.onNodeWithTag("result").assertDoesNotExist()
+    }
+
+    @Test fun historyKeepsOnlyThreeSuccessfulEntries() {
+        enter("A")
+        tap("Convert")
+        tap("Hex")
+        repeat(3) { tap("Convert") }
+        screen.onAllNodesWithText("Encode · Hex").assertCountEquals(3)
+        screen.onNodeWithText("Encode · ASCII").assertDoesNotExist()
+    }
+}
