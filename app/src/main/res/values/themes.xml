@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <style name="Theme.Toolbox" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/launcher_ink</item>
+        <item name="android:colorAccent">#007665</item>
+    </style>
 
-    <style name="Theme.AsciiBinaryApp" parent="android:Theme.Material.Light.NoActionBar" />
+    <color name="launcher_ink">#101D32</color>
+    <!-- Android 5 to 7 use the same vector as the in-app brand mark. -->
+    <item type="mipmap" name="ic_toolbox">@drawable/ic_toolbox</item>
 </resources>

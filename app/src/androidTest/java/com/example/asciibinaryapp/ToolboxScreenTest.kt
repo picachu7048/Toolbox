@@ -19,15 +19,15 @@ class ToolboxScreenTest {
 
     @Test fun roundTripsTextAndClearsHistoryWithoutStoringThePayload() {
         tap("Hex")
-        enter("SOC")
+        enter("Test")
         tap("Convert")
-        screen.onNodeWithTag("result").assertTextEquals("53 4F 43")
+        screen.onNodeWithTag("result").assertTextEquals("54 65 73 74")
         tap("Use as input")
         screen.onNodeWithTag("result").assertDoesNotExist()
         tap("Convert")
-        screen.onNodeWithTag("result").assertTextEquals("SOC")
+        screen.onNodeWithTag("result").assertTextEquals("Test")
         tap("Clear")
-        screen.onNodeWithText("SOC", substring = true, ignoreCase = false)
+        screen.onNodeWithText("Test", substring = true, ignoreCase = false)
             .assertDoesNotExist()
         screen.onNodeWithText("Encode · Hex").assertExists()
         screen.onNodeWithText("Decode · Hex").assertExists()
@@ -38,7 +38,7 @@ class ToolboxScreenTest {
 
     @Test fun invalidInputShowsAnErrorAndNeverCreatesAHistoryEntry() {
         tap("Binary")
-        tap("Reverse Mode")
+        tap("Decode")
         enter("01000001 bad 01000010")
         tap("Convert")
         screen.onNodeWithText("position 2", substring = true, useUnmergedTree = true).assertExists()
@@ -48,6 +48,18 @@ class ToolboxScreenTest {
         tap("Convert")
         screen.onNodeWithTag("result").assertTextEquals("A")
         tap("Hex")
+        screen.onNodeWithTag("result").assertDoesNotExist()
+    }
+
+    @Test fun sampleDecodesAndThemeSwitchPreservesResult() {
+        tap("Base64")
+        tap("Decode")
+        tap("Try example")
+        tap("Convert")
+        screen.onNodeWithTag("result").assertTextEquals("SOC")
+        screen.onNodeWithTag("theme").performScrollTo().performClick()
+        screen.onNodeWithTag("result").assertTextEquals("SOC")
+        tap("Encode")
         screen.onNodeWithTag("result").assertDoesNotExist()
     }
 
