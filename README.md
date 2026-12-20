@@ -2,7 +2,32 @@
 
 An Android text encoder and decoder built with **Kotlin** and **Jetpack Compose**. Compare character codes and UTF-8 bytes, reverse a conversion, or inspect a Base64 string locally. The app does not request internet access.
 
-[Try an example](#try-an-example) · [Input formats](#input-formats) · [Build and run](#build-and-run) · [Tests](#tests) · [Converter source](app/src/main/java/com/example/asciibinaryapp/TextConverter.kt)
+[Install on Android](#install-on-android) · [Try an example](#try-an-example) · [Input formats](#input-formats) · [Build and run](#build-and-run) · [Tests](#tests) · [Converter source](app/src/main/java/com/example/asciibinaryapp/TextConverter.kt)
+
+## Install on Android
+
+**[Download Toolbox-debug.apk](https://github.com/picachu7048/Toolbox/actions/runs/50647478192/artifacts/17373938766)** · [Build and SHA-256 checksum](https://github.com/picachu7048/Toolbox/actions/runs/50647478192)
+
+Version 1.0 · Android 5.0 (API 21) or later · Debug build for testing · Link expires 20 March 2027
+
+1. Sign in to GitHub in your phone's browser before downloading.
+2. Open the APK in **Downloads** and choose **Install**.
+3. Launch **AsciiBinaryApp**. The screen title is **Toolbox**.
+
+If Android asks for permission to install from the browser or file manager, allow it only for this installation, then turn it off again. Leave Play Protect enabled. An existing copy signed with a different debug key may block an update. Save anything you need before removing an older test copy.
+
+**Quick check**
+
+Convert `नमस्ते 🔍` in **Hex**, tap **Use as input**, then **Convert** again. The result should exactly match the original text.
+
+<details>
+<summary>Verify this download or get a fresh build</summary>
+
+The SHA-256 checksum for this APK is `94d79d310a5f676e1fd43760b541eb3568b4525cb3c1d6ab9535f4af584c4137`.
+
+GitHub keeps each APK for up to 90 days. For a newer build or an expired link, open [Android checks](https://github.com/picachu7048/Toolbox/actions/workflows/android.yml?query=branch%3Amaster), choose a successful `master` run and download the APK under **Artifacts**. The repository owner can also select **Run workflow** on `master` to generate a fresh build.
+
+</details>
 
 ## Try an example
 
@@ -76,4 +101,4 @@ The debug APK appears at `app/build/outputs/apk/debug/app-debug.apk` after a suc
 
 The [JVM suite](app/src/test/java/com/example/asciibinaryapp/TextConverterTest.kt) covers known values, all 128 ASCII codes, multilingual text, emoji, malformed data and legacy assignments. The [Compose tests](app/src/androidTest/java/com/example/asciibinaryapp/ToolboxScreenTest.kt) cover result reuse, errors, history limits and clearing.
 
-[GitHub Actions](.github/workflows/android.yml) runs the JVM tests and builds the debug and device-test APKs. Running the Compose tests requires a connected device or emulator.
+[GitHub Actions](.github/workflows/android.yml) runs the JVM tests and builds the debug and device-test APKs. On `master`, it also verifies the debug APK signature and checks the uploaded file's SHA-256 digest. Running the Compose tests requires a connected device or emulator.
