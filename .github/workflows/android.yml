@@ -94,15 +94,30 @@ jobs:
           export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
           image="system-images;android-35;google_apis;x86_64"
           sdkmanager --install "emulator" "platform-tools" "$image" >/dev/null
-          avdmanager create avd --name toolbox --package "$image" --device pixel_6 <<< no
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd -n toolbox -k "$image" -d pixel_6 -p "$ANDROID_AVD_HOME/toolbox.avd" <<< no
+          test -s "$ANDROID_AVD_HOME/toolbox.avd/config.ini"
+          if [[ ! -s "$ANDROID_AVD_HOME/toolbox.ini" ]]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' \
+              "$ANDROID_AVD_HOME/toolbox.avd" > "$ANDROID_AVD_HOME/toolbox.ini"
+          fi
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx toolbox
           if [[ ! -w /dev/kvm ]]; then
             sudo chgrp "$(id -gn)" /dev/kvm
             sudo chmod g+rw /dev/kvm
           fi
           "$ANDROID_HOME/emulator/emulator" -avd toolbox -no-window -no-audio -no-boot-anim \
             -no-snapshot -gpu swiftshader_indirect -no-metrics > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emulator_pid=$!
           trap 'adb emu kill || true' EXIT
-          timeout 240 adb wait-for-device || { tail -50 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          for attempt in {1..90}; do
+            kill -0 "$emulator_pid" || { tail -50 "$RUNNER_TEMP/emulator.log"; exit 1; }
+            if adb devices | grep -q '^emulator-'; then break; fi
+            sleep 2
+          done
+          timeout 30 adb wait-for-device || { tail -50 "$RUNNER_TEMP/emulator.log"; exit 1; }
           timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
           adb shell input keyevent 82
           sh ./gradlew --no-daemon :app:assembleDebug :app:connectedDebugAndroidTest
