@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "AsciiBinaryApp"
+rootProject.name = "Toolbox"
 include(":app")
