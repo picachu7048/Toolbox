@@ -1,38 +1,32 @@
 # Toolbox
 
-An Android app for exploring text encodings. Convert a string to character codes, binary, hexadecimal or Base64, then reverse the conversion on your device. Built with **Kotlin** and **Jetpack Compose**.
+An Android text encoder and decoder built with **Kotlin** and **Jetpack Compose**. Compare character codes and UTF-8 bytes, reverse a conversion, or inspect a Base64 string locally. The app does not request internet access.
 
-[Try an example](#try-an-example) · [Input formats](#input-formats) · [Build and run](#build-and-run) · [Source code](app/src/main/java/com/example/asciibinaryapp/MainActivity.kt)
+[Try an example](#try-an-example) · [Input formats](#input-formats) · [Build and run](#build-and-run) · [Tests](#tests) · [Converter source](app/src/main/java/com/example/asciibinaryapp/TextConverter.kt)
 
 ## Try an example
 
-Suppose a training log contains `U09D`. What text does it represent?
+Suppose a training log contains `U09D`. To inspect it, open **AsciiBinaryApp**, scroll the row of modes to **Base64**, enable **Reverse Mode**, enter `U09D` and tap **Convert**. The result is `SOC`.
 
-1. Open **AsciiBinaryApp** and select **Base64**. Scroll the row of modes sideways if needed.
-2. Turn on **Reverse Mode**, enter `U09D` and tap **Convert**. The expected result is `SOC`.
-3. Turn off **Reverse Mode**, replace the input with `SOC`, select **Binary** and tap **Convert**.
+Tap **Use as input**. Toolbox moves the result into the text field and switches direction. Select **Binary** and tap **Convert** to get the three UTF-8 bytes for `SOC`.
 
 ```text
 01010011 01001111 01000011
 ```
 
-Tap **Copy** to put the result on the clipboard. The app also has a **Dark Mode** switch and shows previews of the three most recent conversions.
-
 ## Input formats
 
-To decode the letter `S`, turn on **Reverse Mode** and enter the value in the middle column.
+In **Reverse Mode**, paste the encoded value into the input field. Spaces, tabs and line breaks can separate numeric values.
 
-| Mode | Output for `S` | How to enter more than one character in reverse |
+| Mode | Encoding of `S` | Accepted reverse input |
 | --- | --- | --- |
-| ASCII | `S = 83` | One decimal assignment per line |
-| Binary | `01010011` | Separate binary values with spaces |
-| Hex | `S = 53` | One hexadecimal assignment per line |
-| Decimal | `S = 83` | Same format as ASCII |
-| Base64 | `Uw==` | Paste the Base64 encoding of the entire string |
+| ASCII | `S = 83` | One labeled character per line, or numbers from 0 to 127 |
+| Binary | `01010011` | Exactly eight bits per byte |
+| Hex | `53` | Two hex digits per byte, in either case |
+| Decimal | `83` | Unsigned UTF-8 bytes from 0 to 255 |
+| Base64 | `Uw==` | Standard Base64 with optional padding and line breaks |
 
-**Hex example**
-
-To recover `SOC`, select **Hex**, enable **Reverse Mode** and paste these three lines.
+For **Hex**, both `53 4F 43` and the following older Toolbox output decode to `SOC`.
 
 ```text
 S = 53
@@ -40,40 +34,46 @@ O = 4F
 C = 43
 ```
 
-The parser reads the number after the first `=` on each line. A plain sequence such as `53 4F 43` produces no visible result.
+Toolbox checks that each label matches its numeric value. Legacy Hex and Decimal assignments describe UTF-16 code units. New Hex, Binary, Decimal and Base64 output uses UTF-8 bytes. For example, `é` becomes `C3 A9` in Hex and `195 169` in Decimal. ASCII rejects characters outside its seven-bit range and displays whitespace and controls as escaped labels such as `\x20 = 32`.
+
+### When a conversion fails
+
+- `01000001 bad 01000010` reports a problem at position 2. Toolbox discards the entire conversion instead of returning a partial result.
+- `FF` represents a byte that cannot stand alone in UTF-8. Reverse mode decodes text, so arbitrary binary files are outside the scope of this app.
+- For binary input saved by older versions, re-encode the original non-ASCII text. The new decoder expects eight bits per UTF-8 byte.
+
+## Privacy and controls
+
+- **Clear** removes the current input, result and error. **Clear history** removes the recent activity list.
+- History keeps only the mode and direction of the last three successful conversions in memory. It stores no input or output previews.
+- **Copy** sends the result to the system clipboard. Clearing the screen leaves the clipboard unchanged. Use only data you have permission to inspect, and avoid entering secrets. Base64 provides no confidentiality.
+- **Dark Mode** changes the theme across the screen, including the result.
 
 ## Build and run
-
-Clone the repository and open its root directory in Android Studio.
 
 ```sh
 git clone https://github.com/picachu7048/Toolbox.git
 cd Toolbox
 ```
 
-Use **JDK 17** for Gradle and install **Android SDK Platform 35** and **Build Tools 35.0.0**. Sync the project, then run the `app` configuration on an emulator or device. The app declares a minimum of **API 21** and targets **API 35**.
+Open the project in Android Studio. Use **JDK 17** for Gradle, **Android SDK Platform 35** and **Build Tools 35.0.0**. Sync the project and run the `app` configuration on an emulator or device. The [app configuration](app/build.gradle.kts) declares a minimum of API 21 and targets API 35.
 
-For a debug APK, run the Gradle wrapper from the repository root.
+To build from the project root with the SDK configured, run the included Gradle wrapper.
 
-| Platform | Command |
+| Platform | Debug build |
 | --- | --- |
 | Windows PowerShell | `.\gradlew.bat :app:assembleDebug` |
 | macOS or Linux | `sh ./gradlew :app:assembleDebug` |
 
-Look for `app/build/outputs/apk/debug/app-debug.apk` after a successful build.
+The debug APK appears at `app/build/outputs/apk/debug/app-debug.apk` after a successful build.
 
-[App configuration](app/build.gradle.kts) · [Kotlin 2.0.21 and Android Gradle Plugin 8.10.0](gradle/libs.versions.toml) · [Gradle 8.11.1](gradle/wrapper/gradle-wrapper.properties)
+## Tests
 
-## Behavior and limitations
+| Check | Windows PowerShell | macOS or Linux |
+| --- | --- | --- |
+| JVM converter tests | `.\gradlew.bat :app:testDebugUnitTest` | `sh ./gradlew :app:testDebugUnitTest` |
+| Compose tests on a connected device or emulator | `.\gradlew.bat :app:connectedDebugAndroidTest` | `sh ./gradlew :app:connectedDebugAndroidTest` |
 
-- **Character handling.** ASCII and Decimal both display Kotlin `Char` values. The numeric modes operate on UTF-16 code units. For example, `é` becomes `E9` in Hex, while its UTF-8 bytes are `C3 A9`. Base64 uses UTF-8 for text input.
-- **Invalid input.** Numeric decoders can silently skip malformed entries. In Binary reverse mode, `01000001 bad 01000010` yields `AB`. The assignment format also loses a literal `=` during a round trip. Check the original data before relying on a result.
-- **Privacy.** The app keeps conversion history in memory and previews up to 20 characters each of input and output. **Copy** puts the full result on the system clipboard. Use only sample data or text you have permission to inspect. Keep passwords, tokens and private logs out of the app. Base64 does not protect confidential data.
+The [JVM suite](app/src/test/java/com/example/asciibinaryapp/TextConverterTest.kt) covers known values, all 128 ASCII codes, multilingual text, emoji, malformed data and legacy assignments. The [Compose tests](app/src/androidTest/java/com/example/asciibinaryapp/ToolboxScreenTest.kt) cover result reuse, errors, history limits and clearing.
 
-## Checking changes
-
-The current [unit test](app/src/test/java/com/example/asciibinaryapp/ExampleUnitTest.kt) checks arithmetic and the [instrumented test](app/src/androidTest/java/com/example/asciibinaryapp/ExampleInstrumentedTest.kt) checks the package name. Neither exercises the converters.
-
-For a manual check, encode `SOC` in each mode, copy the output, paste it into the input field, enable **Reverse Mode** and tap **Convert**. Verify that the result is `SOC`. Then try the malformed binary input above to check how the app handles partial results.
-
-The [conversion functions](app/src/main/java/com/example/asciibinaryapp/MainActivity.kt#L224-L250) live below the Compose UI in `MainActivity.kt`. The [app manifest](app/src/main/AndroidManifest.xml) declares the launcher activity and requests no internet permission.
+[GitHub Actions](.github/workflows/android.yml) runs the JVM tests and builds the debug and device-test APKs. Running the Compose tests requires a connected device or emulator.
