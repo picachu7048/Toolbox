@@ -80,4 +80,34 @@ class AnalysisTest {
             Analysis.digest("".byteInputStream(), "SHA-512")
         )
     }
+
+    @Test fun structuredLoginsAfterFifteenFailuresAreHighPriority() {
+        val bad = "2026-12-20T10:15:00Z src_ip=$ip user=demo action=login status=failed\n"
+        val ok = "2026-12-20T10:17:30Z src_ip=$ip user=demo action=login status=success"
+        val f = Analysis.inspect(bad.repeat(15) + ok)
+        assertEquals(15, f.failures)
+        assertEquals(1, f.successes)
+        assertEquals("High", f.severity)
+        assertEquals(setOf(ip), f.followedBySuccess)
+    }
+
+    @Test fun twentyFailuresAndASuccessForAnAccountWithoutAnIp() {
+        val f = Analysis.inspect("Login failed for user demo\n".repeat(20) + "Login successful for user demo")
+        assertEquals("High", f.severity)
+        assertTrue(f.addresses.isEmpty())
+        assertTrue(f.followedBySuccess.isEmpty())
+    }
+
+    @Test fun missingIdentifiersStillRequireReview() {
+        val f = Analysis.inspect("Failed login attempt\n".repeat(15) + "Successful login")
+        assertEquals("High", f.severity)
+        assertTrue(f.followedBySuccess.isEmpty())
+    }
+
+    @Test fun sameIpButDifferentAccountCannotConfirmTheSequence() {
+        val f = Analysis.inspect("Failed password for alice from $ip\n".repeat(15) +
+            "Accepted password for bob from $ip")
+        assertEquals("Medium", f.severity)
+        assertTrue(f.followedBySuccess.isEmpty())
+    }
 }
