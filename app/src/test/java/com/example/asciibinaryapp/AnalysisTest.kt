@@ -110,4 +110,83 @@ class AnalysisTest {
         assertEquals("Medium", f.severity)
         assertTrue(f.followedBySuccess.isEmpty())
     }
+
+    @Test fun detailedReportKeepsEvidenceLocalAndCarriesOnlyRedactedNotes() {
+        val sample = "\n" + "10:01:00 host=198.51.100.7 src_ip=$ip user=alice login failed\n".repeat(15) +
+            "10:04:00 host=198.51.100.7 src_ip=$ip user=alice login successful"
+        val f = Analysis.inspect(sample)
+        assertEquals("93.8%", f.rate)
+        assertEquals("Suspected successful brute force", f.alert)
+        val end = f.escalations.single()
+        assertEquals(17, end.line)
+        assertEquals(15, end.before)
+        assertEquals(0, end.after)
+        assertEquals("alice", end.user)
+        assertEquals("10:04:00", end.time)
+        assertEquals(ip, end.ip)
+        assertTrue(f.summary.contains("T1110"))
+        assertTrue(f.summary.length < 2000)
+        listOf("alice", ip, "10:04:00", "198.51.100.7", "src_ip").forEach {
+            assertFalse(f.summary.contains(it))
+        }
+    }
+
+    @Test fun explicitAggregateIsLabelledAndCannotManufactureAnIpMatch() {
+        val f = Analysis.inspect("15 failed login attempts followed by 1 successful login")
+        assertEquals(15, f.failures)
+        assertEquals(1, f.successes)
+        assertEquals("High", f.severity)
+        assertTrue(f.events.all { it.reported })
+        assertTrue(f.summary.contains("reported totals"))
+        assertTrue(f.followedBySuccess.isEmpty())
+    }
+
+    @Test fun separatesInterleavedAccountsAndResetsOnlyOnMatchingSuccess() {
+        val a = "LOGIN_FAILED src=$ip username=a\n"
+        val b = "LOGIN_FAILED src=$ip username=b\n"
+        val early = Analysis.inspect(a.repeat(3) + b.repeat(3) + "LOGIN_SUCCESS src=$ip username=b")
+        assertEquals("Low", early.severity)
+        val f = Analysis.inspect(a.repeat(4) + b + "LOGIN_SUCCESS src=$ip username=b\n" +
+            a + "LOGIN_SUCCESS src=$ip username=a")
+        assertEquals(5, f.peak)
+        assertEquals("a", f.escalations.single().user)
+        assertEquals(5, f.primary?.before)
+    }
+
+    @Test fun unsupportedInputAndNumericNoiseNeverClaimSafety() {
+        val f = Analysis.inspect("HTTP 200 request size=4625\nbackup status=failed\nport 4624")
+        assertEquals("Unknown", f.severity)
+        assertEquals("N/A", f.rate)
+        assertTrue(f.events.isEmpty())
+        assertNull(f.mapping)
+    }
+
+    @Test fun windowsAndJsonFieldsCaptureTheTargetAndSource() {
+        val bad = "{\"EventID\":4625,\"TargetUserName\":\"student\",\"IpAddress\":\"$ip\"}\n"
+        val ok = "Event ID: 4624 TargetUserName=student Source Network Address: $ip"
+        val f = Analysis.inspect(bad.repeat(5) + ok)
+        assertEquals(5, f.failures)
+        assertEquals(1, f.successes)
+        assertEquals("student", f.escalations.single().user)
+        assertEquals(setOf(ip), f.followedBySuccess)
+    }
+
+    @Test fun noCrossMatchBetweenAnonymousAndKnownIdentities() {
+        val f = Analysis.inspect("login failed\n".repeat(15) + "login successful user=alice src=$ip")
+        assertEquals("Medium", f.severity)
+        assertEquals(15, f.anonymous)
+        assertTrue(f.escalations.isEmpty())
+        assertEquals(4, Analysis.inspect(failure.repeat(4)).peak)
+        assertTrue(Analysis.inspect("login success").escalations.isEmpty())
+    }
+
+    @Test fun capacityAndIndicatorBoundaries() {
+        val text = "4625\n".repeat(13000).padEnd(MAX_TEXT, ' ')
+        assertEquals(13000, Analysis.inspect(text).failures)
+        val f = Analysis.inspect((1..45).joinToString("\n") { "192.0.2.$it" })
+        assertEquals(45, f.addresses.size)
+        val bytes = "abc ".byteInputStream()
+        assertFalse(Analysis.matches(Analysis.digest(bytes, "SHA-512"),
+            Analysis.digest("abc".byteInputStream(), "SHA-512")))
+    }
 }
