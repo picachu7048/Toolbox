@@ -281,11 +281,13 @@ class InvestigationTest {
             it.readBytes().toString(Charsets.ISO_8859_1)
         }
         document(Intent.ACTION_CREATE_DOCUMENT, "Save CSV", null) { uri ->
-            screen.waitUntil(timeoutMillis = 10000) { exported(uri).contains(name) }
+            awaitText("CSV saved · 1 case")
+            assertTrue(exported(uri).contains(name))
         }
         screen.waitForIdle()
         document(Intent.ACTION_CREATE_DOCUMENT, "Save PDF", null) { uri ->
-            screen.waitUntil(timeoutMillis = 10000) { exported(uri).contains("%%EOF") }
+            awaitText("PDF saved · 1 case")
+            assertTrue(exported(uri).contains("%%EOF"))
             assertTrue(exported(uri).startsWith("%PDF-"))
         }
         tap(name)
