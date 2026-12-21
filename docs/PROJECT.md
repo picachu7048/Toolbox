@@ -1,4 +1,4 @@
-# Toolbox 2.0 | Project design and validation
+# Toolbox 2.1 | Project design and validation
 
 **Proposed title**  
 Toolbox, an offline Android application for security log review and incident reporting
@@ -15,7 +15,7 @@ The single user is a learner or analyst with permission to examine the input. Th
 
 | ID | Requirement | Observable result |
 | --- | --- | --- |
-| R1 | Review text or a user-selected UTF-8 file | Count failures and successes, identify a repeated source and a subsequent success |
+| R1 | Review text or a user-selected UTF-8 file | Count failures and successes, trace repeated failures and explain whether a later success matches the same identity |
 | R2 | Extract candidate indicators | Show unique IPv4 addresses, web URLs and hash-shaped strings |
 | R3 | Inspect an HTTP or HTTPS URL | Show the parsed host and explain any matching structural flags without opening it |
 | R4 | Hash text and verify files | Display SHA-256 or SHA-512, reject invalid reference lengths and show match or mismatch |
@@ -53,18 +53,28 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    L["2.1 Read next nonblank line"] --> P["2.2 Extract candidates and first source IPv4"]
+    L["2.1 Read next nonblank line"] --> P["2.2 Extract indicators, source and account"]
     P --> E{"2.3 Event type"}
-    E -->|"Failure"| F["Increment source counter"]
+    E -->|"Failure"| F["Increment identity counter"]
     E -->|"Success"| S["Check threshold and reset counter"]
-    E -->|"Other"| R["2.4 Retain counts and candidate sets"]
+    E -->|"Other"| R["2.4 Retain event trace and indicators"]
     F --> R
     S --> R
 ```
 
-For each nonblank line, extract unique indicators. Treat the first valid IPv4 as the source. Recognize a limited set of login phrases and standalone 4625 and 4624 tokens. A line matching both rules counts as a failure. A line without an address affects totals only. Iterate in the supplied order. At five failures for a source since its last success, record that source for medium priority. A subsequent success from that source raises the sample to high priority and resets its counter. A previous flag stays visible for the rest of that sample.
+### Login evidence model
 
-There is no timestamp window or per-account correlation. An address shared by several users can produce a false positive. Changing addresses or using unfamiliar log syntax can cause a missed event. A low priority result is not a clean bill of health.
+The detector reads the sample in file order. It skips blank lines and retains the original line numbers. It first checks labeled Windows Event IDs or a leading 4625 or 4624. It also recognizes common login phrases, SSH password events, and lines with an authentication marker and a status, result or outcome field. Failure phrases win conflicting phrase matches. The extractor keeps candidate indicators even on unclassified lines.
+
+1. Prefer an explicit source field or an SSH `from` address. If none is recognized, use the first valid IPv4 candidate. Check this assumption when a line contains multiple addresses.
+2. Track each exact pair of source and account separately. A missing field stays missing. A record with only an account can match another record with only that account. An IP-only record cannot complete the sequence for a named user. If both identifiers are missing, the detector tracks anonymous events in a separate counter and warns that the events may be unrelated.
+3. Each failure increments one counter. On success, read that counter before resetting it. Five or more failures reach Medium. A subsequent matching success reaches High. A high-priority anonymous sequence always carries an attribution warning. The highest priority remains visible in the report. No recognized events gives an unclassified result.
+4. Show the strongest matched sequence first. Each trace entry carries a physical line number, available time, source, account, outcome and counts before and after the event. The optional raw preview is limited to 512 characters per line. A new analysis starts from zero.
+5. A single explicit summary such as `15 failed login attempts followed by 1 successful login` is labeled as reported data. It contributes to totals and creates a separate illustrative sequence. It cannot complete another account’s streak. Supply a summary or its original events to avoid double-counting.
+
+For 15 failures followed by one success, the failure rate is 15 / 16 = 93.75%, displayed as 93.8%. This rate describes the supplied events. It does not estimate the likelihood of compromise. The report maps relevant alerts to [MITRE ATT&CK T1110](https://attack.mitre.org/techniques/T1110/). The analyst must verify the account, MFA, host and post-login activity before assigning a verdict.
+
+The parser assumes one event per line. It does not sort by timestamp, apply a time window or decode multi-line Windows XML exports. Format changes, shared IPs, missing fields or unsupported usernames can change attribution. Use the trace to check the parser against the original file.
 
 ## Data design
 
@@ -119,7 +129,7 @@ SQLite handles individual writes. Updates and deletes use a bound ID. Preference
 
 ## Validation plan
 
-The JVM suite exercises the converter and pure analysis functions. Android instrumentation exercises the UI, SQLite reopen and delete, bounded input and report bytes. See the README for commands. Record the commit, device, OS version, expected result, actual result and evidence for each manual check.
+The JVM suite exercises all converter modes, login classification, evidence redaction and the utility functions. Android instrumentation checks the UI, SQLite reopen and delete, bounded input, report bytes and access gate. Document tests intercept the Android chooser result and use temporary content URIs. They do not operate the system picker or enroll biometrics. See the README for commands. Record the commit, device, OS version, expected result, actual result and evidence for each manual check.
 
 | Manual check | Acceptance criterion |
 | --- | --- |
