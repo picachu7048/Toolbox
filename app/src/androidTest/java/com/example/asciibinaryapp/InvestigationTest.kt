@@ -290,7 +290,9 @@ class InvestigationTest {
             assertTrue(exported(uri).contains("%%EOF"))
             assertTrue(exported(uri).startsWith("%PDF-"))
         }
-        tap(name)
+        // Both the search box and the row contain the query. Target the saved case.
+        screen.onNode(hasText(name) and hasText("Pending · Manual"))
+            .performScrollTo().performClick()
         tap("Delete case")
         screen.onNodeWithText("Confirm").performClick()
         awaitText("Incident register")
