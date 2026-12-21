@@ -106,7 +106,7 @@ private fun InspectScreen(tool: Tool, demo: Boolean, onCase: (Incident) -> Unit)
             }
         }
     }
-    Hint(if (isLog) "Paste events oldest first. The first IPv4 per line is treated as the source. Five failures before a success trigger review."
+    Hint(if (isLog) "Paste one event per line, oldest first. Five failures trigger review. A later success for the same identity raises the priority."
         else "Extract candidates from text. An indicator alone does not prove malicious activity.")
     OutlinedTextField(raw, ::change, Modifier.fillMaxWidth().testTag("logInput"),
         enabled = !working, minLines = 4, maxLines = 8, label = { Text("Log or text") })
@@ -131,25 +131,121 @@ private fun InspectScreen(tool: Tool, demo: Boolean, onCase: (Incident) -> Unit)
     if (working) LinearProgressIndicator(Modifier.fillMaxWidth())
     result?.let { f ->
         val counts = f.addresses.size.toString() + " IPv4, " + f.links.size + " URLs, " + f.hashes.size + " hash candidates."
-        val summary = if (isLog) f.summary else counts
-        val title = if (isLog) "Login activity review" else "Indicator review"
-        Panel {
-            Text(if (isLog) f.severity + " priority" else "Extracted indicators",
-                Modifier.testTag("triage"), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-            Text(summary)
-            if (isLog) Hint("Heuristic only. Check the account, timing and original evidence before classifying.")
-            OutlinedButton({
-                onCase(Incident(title = title, source = tool.title, notes = summary,
-                    severity = if (isLog) f.severity else "Low"))
-            }) { Text("Create incident") }
-        }
         if (isLog) {
+            SecurityReport(f, raw) {
+                onCase(Incident(title = f.alert, source = tool.title, notes = f.summary, severity = f.severity))
+            }
             FindingList("Success after failures", f.followedBySuccess)
             FindingList("Repeated failures", f.repeated)
+        } else Panel {
+            Text("Extracted indicators", Modifier.testTag("triage"), fontWeight = FontWeight.Bold)
+            Text(counts)
+            OutlinedButton({
+                onCase(Incident(title = "Indicator review", source = tool.title, notes = counts))
+            }) { Text("Create incident") }
         }
         FindingList("IPv4 addresses", f.addresses)
         FindingList("URLs", f.links)
         FindingList("Hash candidates", f.hashes)
+    }
+}
+
+@Composable
+private fun SecurityReport(f: Findings, raw: String, create: () -> Unit) {
+    val matchedLines = remember(f) { f.events.distinctBy { it.line }.size }
+    val palette = MaterialTheme.colorScheme
+    val tone = when (f.severity) {
+        "High" -> palette.errorContainer to palette.onErrorContainer
+        "Medium" -> palette.tertiaryContainer to palette.onTertiaryContainer
+        else -> palette.surfaceVariant to palette.onSurfaceVariant
+    }
+    Text("Security analysis report", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
+        color = tone.first, contentColor = tone.second) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(if (f.events.isEmpty()) "Unable to classify" else f.severity + " priority",
+                Modifier.testTag("triage"), style = MaterialTheme.typography.labelLarge)
+            Text(f.alert, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(f.explanation)
+            f.mapping?.let { Text(it, style = MaterialTheme.typography.labelLarge) }
+        }
+    }
+    Panel {
+        Text("Authentication overview", style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("Failures" to f.failures.toString(), "Successes" to f.successes.toString(),
+                "Failure rate" to f.rate).forEach { (label, value) ->
+                Column(Modifier.weight(1f)) {
+                    Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(label, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+        val total = f.failures + f.successes
+        if (total > 0) LinearProgressIndicator(progress = { f.failures.toFloat() / total },
+            modifier = Modifier.fillMaxWidth(), color = palette.error, trackColor = palette.primaryContainer)
+        Text("${f.lines} nonblank lines · ${f.lines - matchedLines} unclassified")
+        Text("Longest failure streak  ${f.peak}\nSuccesses after 5+ failures  ${f.escalations.size}")
+        if (f.anonymous > 0) Hint("${f.anonymous} events lack both IP and account. Anonymous events are reviewed separately.")
+        if (f.events.any { it.reported }) Hint("Includes a reported sequence. The individual events have not been verified.")
+    }
+    f.primary?.let { focus ->
+        Panel {
+            Text("Key evidence", style = MaterialTheme.typography.titleMedium)
+            SelectionContainer {
+                Text("Source IP  ${focus.ip ?: "Unavailable"}\n" +
+                    "Target account  ${focus.user ?: "Unavailable"}\n" +
+                    "Event time  ${focus.time ?: "Unavailable"}\n" +
+                    "Input line  ${focus.line}", Modifier.testTag("keyEvidence"))
+            }
+            Hint("Input order only. Check timestamps and shared IPs. The alert is a lead, not a confirmed compromise.")
+            EventTrace(f, raw, focus)
+        }
+    }
+    Panel {
+        Text("SOC recommendations", style = MaterialTheme.typography.titleMedium)
+        f.actions.forEachIndexed { i, step -> Text("${i + 1}. $step") }
+        if (f.events.isNotEmpty()) {
+            Hint("The case starts as Pending. Its summary omits raw lines, identifiers and timestamps.")
+            Button(create, modifier = Modifier.fillMaxWidth()) { Text("Create incident") }
+        }
+    }
+}
+
+@Composable
+private fun EventTrace(f: Findings, raw: String, focus: LoginEvent) {
+    var expanded by remember(f) { mutableStateOf(false) }
+    var page by remember(f) { mutableIntStateOf(0) }
+    var reveal by remember(f) { mutableStateOf(false) }
+    OutlinedButton({ expanded = !expanded; reveal = false }) {
+        Text(if (expanded) "Hide event trace" else "Show event trace")
+    }
+    if (!expanded) return
+    val batch = 6
+    val lastPage = f.events.lastIndex / batch
+    val lines = remember(raw) { raw.lines() }
+    Hint("Counter before and after each login. Raw lines can contain sensitive information.")
+    TextButton({ reveal = !reveal }) { Text(if (reveal) "Hide raw lines" else "Show raw lines") }
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        TextButton({ page = maxOf(0, page - 1); reveal = false }, enabled = page > 0) { Text("Previous") }
+        TextButton({ page = minOf(lastPage, page + 1); reveal = false }, enabled = page < lastPage) { Text("Next") }
+        TextButton({ page = f.events.indexOf(focus) / batch; reveal = false }) { Text("Key event") }
+    }
+    Text("Page ${page + 1} of ${lastPage + 1}", style = MaterialTheme.typography.labelLarge)
+    val start = page * batch
+    f.events.subList(start, minOf(start + batch, f.events.size)).forEach { item ->
+        HorizontalDivider()
+        val label = if (item.success) "Success" else "Failure"
+        Text("Line ${item.line} · $label · ${item.before} → ${item.after}", fontWeight = FontWeight.Bold)
+        Hint(listOfNotNull(item.time, item.ip, item.user).joinToString(" · ").ifEmpty { "No identifying fields" })
+        Text(if (item.reported) "Reported sequence. " + item.reason else item.reason)
+        if (reveal) {
+            val line = lines[item.line - 1]
+            SelectionContainer {
+                Text(line.take(512), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+            }
+            if (line.length > 512) Hint("Preview limited to 512 characters. Refer to the original file.")
+        }
     }
 }
 

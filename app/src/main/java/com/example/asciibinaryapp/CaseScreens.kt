@@ -1,7 +1,6 @@
 package com.example.asciibinaryapp
 
 import android.net.Uri
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,8 +12,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -43,10 +46,13 @@ internal fun Register(items: List<Incident>, busy: Boolean, edit: (Incident) -> 
         }
     }
     var exporting by remember { mutableStateOf(false) }
+    var exportMessage by remember { mutableStateOf<String?>(null) }
     fun write(uri: Uri?, pdf: Boolean) {
         if (uri == null) return
+        exportMessage = null
         exporting = true
         val snapshot = visible
+        val format = if (pdf) "PDF" else "CSV"
         scope.launch {
             val message = try {
                 withContext(Dispatchers.IO) {
@@ -54,13 +60,15 @@ internal fun Register(items: List<Incident>, busy: Boolean, edit: (Incident) -> 
                         if (pdf) CaseReports.pdf(snapshot, it) else CaseReports.csv(snapshot, it)
                     }
                 }
-                "Exported " + snapshot.size + " cases"
+                "$format saved · " + snapshot.size + if (snapshot.size == 1) " case" else " cases"
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
                 "Export failed. Check the destination and retry."
             } finally {
                 exporting = false
             }
-            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            exportMessage = message
         }
     }
     val pdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) {
@@ -89,6 +97,11 @@ internal fun Register(items: List<Incident>, busy: Boolean, edit: (Incident) -> 
                 val ready = visible.isNotEmpty() && !exporting
                 OutlinedButton({ pdf.launch("Toolbox-cases.pdf") }, enabled = ready) { Text("Save PDF") }
                 OutlinedButton({ csv.launch("Toolbox-cases.csv") }, enabled = ready) { Text("Save CSV") }
+            }
+            if (exporting) LinearProgressIndicator(Modifier.fillMaxWidth())
+            exportMessage?.let { message ->
+                Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodyMedium)
             }
         }
         if (visible.isEmpty()) Hint("No matches. Change the search or filter.")
