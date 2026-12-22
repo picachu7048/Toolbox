@@ -31,6 +31,7 @@ jobs:
       - name: Run JVM tests and compile the app and device tests
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
+          sh qa/run.sh
           sh ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Report unit test counts
         if: always()
@@ -44,23 +45,25 @@ jobs:
               print(test.get('name'), {k: test.get(k) for k in ('tests', 'failures', 'errors', 'skipped')})
           PY
       - name: Verify the installable debug APK
-        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+        if: (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/toolbox-3.0') && github.event_name != 'pull_request'
         run: |
           set -euo pipefail
           tools="$ANDROID_HOME/build-tools/35.0.0"
-          cp app/build/outputs/apk/debug/app-debug.apk Toolbox-debug.apk
-          "$tools/apksigner" verify --verbose --print-certs Toolbox-debug.apk
-          "$tools/aapt" dump badging Toolbox-debug.apk > "$RUNNER_TEMP/toolbox-badging.txt"
-          grep -F "package: name='com.example.asciibinaryapp'" "$RUNNER_TEMP/toolbox-badging.txt"
-          grep -Fx "application-label:'Toolbox'" "$RUNNER_TEMP/toolbox-badging.txt"
+          cp app/build/outputs/apk/debug/app-debug.apk Toolbox-3.0-debug.apk
+          "$tools/apksigner" verify --verbose --print-certs Toolbox-3.0-debug.apk
+          "$tools/aapt" dump badging Toolbox-3.0-debug.apk > "$RUNNER_TEMP/toolbox-badging.txt"
+          grep -F "package: name='com.example.asciibinaryapp.v3'" "$RUNNER_TEMP/toolbox-badging.txt"
+          grep -Fx "application-label:'Toolbox 3.0'" "$RUNNER_TEMP/toolbox-badging.txt"
           grep -E '^(sdkVersion:|targetSdkVersion:|application-label:|launchable-activity:)' "$RUNNER_TEMP/toolbox-badging.txt"
-          sha256sum Toolbox-debug.apk
+          grep -F "versionName='3.0'" "$RUNNER_TEMP/toolbox-badging.txt"
+          grep -F "versionCode='5'" "$RUNNER_TEMP/toolbox-badging.txt"
+          sha256sum Toolbox-3.0-debug.apk
       - name: Save the APK for phone testing
-        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+        if: (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/toolbox-3.0') && github.event_name != 'pull_request'
         id: apk
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: Toolbox-debug.apk
+          path: Toolbox-3.0-debug.apk
           archive: false
           if-no-files-found: error
           retention-days: 90
@@ -70,17 +73,17 @@ jobs:
           APK_URL: ${{ steps.apk.outputs.artifact-url }}
           ARTIFACT_DIGEST: ${{ steps.apk.outputs.artifact-digest }}
         run: |
-          checksum=$(sha256sum Toolbox-debug.apk | cut -d' ' -f1)
+          checksum=$(sha256sum Toolbox-3.0-debug.apk | cut -d' ' -f1)
           test "$checksum" = "${ARTIFACT_DIGEST#sha256:}"
           {
             echo "### Toolbox for Android"
-            echo "[Download Toolbox-debug.apk]($APK_URL) · Debug build for testing"
+            echo "[Download Toolbox-3.0-debug.apk]($APK_URL) · Debug build for testing"
             echo
             echo "SHA-256: `$checksum`"
           } >> "$GITHUB_STEP_SUMMARY"
 
   device:
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/toolbox-3.0'
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
@@ -122,7 +125,7 @@ jobs:
           adb shell input keyevent 82
           sh ./gradlew --no-daemon :app:assembleDebug :app:connectedDebugAndroidTest
           adb install -r app/build/outputs/apk/debug/app-debug.apk
-          adb shell am start -W -n com.example.asciibinaryapp/.MainActivity
+          adb shell am start -W -n com.example.asciibinaryapp.v3/com.example.asciibinaryapp.MainActivity
           timeout 25 bash -c 'until adb shell uiautomator dump /sdcard/toolbox.xml >/dev/null && adb shell cat /sdcard/toolbox.xml | grep -q "Try example"; do sleep 1; done'
           adb exec-out screencap -p > Toolbox.png
       - name: Save the emulator preview

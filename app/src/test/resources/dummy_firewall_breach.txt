@@ -1,0 +1,8 @@
+2026-02-11T10:00:00Z LAB action=ALLOW src=192.0.2.7 dst=10.20.30.8 dpt=443 proto=TCP
+2026-02-11T10:00:03Z LAB action=DENY src=203.0.113.119 dst=10.20.30.8 dpt=22 proto=TCP
+2026-02-11T10:00:04Z LAB action=DENY src=203.0.113.119 dst=10.20.30.8 dpt=445 proto=TCP
+2026-02-11T10:00:05Z LAB action=DENY src=203.0.113.119 dst=10.20.30.8 dpt=3389 proto=TCP
+2026-02-11T10:01:00Z LAB action=DENY src=203.0.113.119 dst=10.20.30.8 dpt=22 proto=TCP user=training attempts=25 msg="SSH brute force detected"
+2026-02-11T10:01:07Z LAB action=ALLOW src=203.0.113.119 dst=10.20.30.8 dpt=22 proto=TCP user=training msg="login success after repeated failures"
+2026-02-11T10:02:21Z LAB action=ALLOW src=10.20.30.8 dst=198.51.100.90 dpt=8443 proto=TCP bytes_out=52428800
+2026-02-11T10:03:04Z LAB action=BLOCK src=10.20.30.8 dst=198.51.100.90 dpt=8443 proto=TCP rule=IPS-AUTO

@@ -45,6 +45,7 @@ internal fun readLog(input: InputStream): String {
     while (size < buffer.size) {
         val count = input.read(buffer, size, buffer.size - size)
         if (count < 0) break
+        require(count > 0) { "File provider stopped reading. Choose another copy." }
         size += count
     }
     require(size <= MAX_TEXT) { "Choose a UTF-8 log of at most 64 KiB." }
@@ -106,7 +107,7 @@ private fun InspectScreen(tool: Tool, demo: Boolean, onCase: (Incident) -> Unit)
             }
         }
     }
-    Hint(if (isLog) "Paste one event per line, oldest first. Five failures trigger review. A later success for the same identity raises the priority."
+    Hint(if (isLog) "Use one record per line. Firewall correlation uses timestamps. Paste other login records oldest first."
         else "Extract candidates from text. An indicator alone does not prove malicious activity.")
     OutlinedTextField(raw, ::change, Modifier.fillMaxWidth().testTag("logInput"),
         enabled = !working, minLines = 4, maxLines = 8, label = { Text("Log or text") })
@@ -152,10 +153,9 @@ private fun InspectScreen(tool: Tool, demo: Boolean, onCase: (Incident) -> Unit)
 
 @Composable
 private fun SecurityReport(f: Findings, raw: String, create: () -> Unit) {
-    val matchedLines = remember(f) { f.events.distinctBy { it.line }.size }
     val palette = MaterialTheme.colorScheme
     val tone = when (f.severity) {
-        "High" -> palette.errorContainer to palette.onErrorContainer
+        "Critical", "High" -> palette.errorContainer to palette.onErrorContainer
         "Medium" -> palette.tertiaryContainer to palette.onTertiaryContainer
         else -> palette.surfaceVariant to palette.onSurfaceVariant
     }
@@ -163,7 +163,7 @@ private fun SecurityReport(f: Findings, raw: String, create: () -> Unit) {
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
         color = tone.first, contentColor = tone.second) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(if (f.events.isEmpty()) "Unable to classify" else f.severity + " priority",
+            Text(if (f.severity == "Unknown") "Unable to classify" else f.severity + " priority",
                 Modifier.testTag("triage"), style = MaterialTheme.typography.labelLarge)
             Text(f.alert, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(f.explanation)
@@ -171,6 +171,18 @@ private fun SecurityReport(f: Findings, raw: String, create: () -> Unit) {
         }
     }
     Panel {
+        Text(f.coverage, Modifier.testTag("coverage"), fontWeight = FontWeight.Bold)
+        if (f.matched < f.lines) {
+            Text("${f.lines - f.matched} unclassified. Review those rows in the source file.",
+                color = if (f.insufficient) palette.error else palette.onSurfaceVariant)
+        }
+        if (f.soc.missingTimes > 0) {
+            Hint("${f.soc.missingTimes} firewall rows lack a valid timestamp with time zone. Time-based linking is unavailable for those rows.")
+        }
+        f.transfer?.let { Text(it, Modifier.testTag("outbound"), fontWeight = FontWeight.SemiBold) }
+    }
+    if (f.soc.signals.isNotEmpty()) SignalPanel(f.soc, raw)
+    if (f.events.isNotEmpty()) Panel {
         Text("Authentication overview", style = MaterialTheme.typography.titleMedium)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("Failures" to f.failures.toString(), "Successes" to f.successes.toString(),
@@ -184,7 +196,6 @@ private fun SecurityReport(f: Findings, raw: String, create: () -> Unit) {
         val total = f.failures + f.successes
         if (total > 0) LinearProgressIndicator(progress = { f.failures.toFloat() / total },
             modifier = Modifier.fillMaxWidth(), color = palette.error, trackColor = palette.primaryContainer)
-        Text("${f.lines} nonblank lines · ${f.lines - matchedLines} unclassified")
         Text("Longest failure streak  ${f.peak}\nSuccesses after 5+ failures  ${f.escalations.size}")
         if (f.anonymous > 0) Hint("${f.anonymous} events lack both IP and account. Anonymous events are reviewed separately.")
         if (f.events.any { it.reported }) Hint("Includes a reported sequence. The individual events have not been verified.")
@@ -194,20 +205,55 @@ private fun SecurityReport(f: Findings, raw: String, create: () -> Unit) {
             Text("Key evidence", style = MaterialTheme.typography.titleMedium)
             SelectionContainer {
                 Text("Source IP  ${focus.ip ?: "Unavailable"}\n" +
+                    "Destination  ${focus.destination ?: "Unavailable"}\n" +
                     "Target account  ${focus.user ?: "Unavailable"}\n" +
                     "Event time  ${focus.time ?: "Unavailable"}\n" +
                     "Input line  ${focus.line}", Modifier.testTag("keyEvidence"))
             }
-            Hint("Input order only. Check timestamps and shared IPs. The alert is a lead, not a confirmed compromise.")
+            Hint("Firewall events use timestamp order. Other logins use file order. Verify the source and account before attributing activity.")
             EventTrace(f, raw, focus)
         }
     }
     Panel {
         Text("SOC recommendations", style = MaterialTheme.typography.titleMedium)
         f.actions.forEachIndexed { i, step -> Text("${i + 1}. $step") }
-        if (f.events.isNotEmpty()) {
+        if (f.severity in severities && (f.events.isNotEmpty() || f.soc.signals.isNotEmpty())) {
             Hint("The case starts as Pending. Its summary omits raw lines, identifiers and timestamps.")
             Button(create, modifier = Modifier.fillMaxWidth()) { Text("Create incident") }
+        }
+    }
+}
+
+@Composable
+private fun SignalPanel(soc: SocEngine.Result, raw: String) {
+    var page by remember(soc) { mutableIntStateOf(0) }
+    var reveal by remember(soc) { mutableStateOf(false) }
+    val lines = remember(raw) { raw.lines() }
+    val pageSize = 6
+    val last = soc.signals.lastIndex / pageSize
+    Panel {
+        Text("Findings · ${soc.signals.size}", style = MaterialTheme.typography.titleMedium)
+        Hint("Ordered by priority. Line numbers refer to the original file. Raw evidence can contain sensitive data.")
+        if (soc.omitted > 0) Hint("${soc.omitted} additional findings omitted. Analyze a smaller range.")
+        TextButton({ reveal = !reveal }) { Text(if (reveal) "Hide evidence" else "Show evidence") }
+        soc.signals.drop(page * pageSize).take(pageSize).forEach { signal ->
+            HorizontalDivider()
+            Text(signal.title, fontWeight = FontWeight.SemiBold)
+            Hint(listOf(signal.severity, signal.confidence, signal.mapping).filter { it.isNotBlank() }.joinToString(" · "))
+            Text(signal.explanation, style = MaterialTheme.typography.bodyMedium)
+            Hint("Evidence lines: " + signal.lines.joinToString(", "))
+            if (reveal) {
+                SelectionContainer {
+                    Text(signal.lines.take(6).joinToString("\n") { n ->
+                        "L$n  " + lines[n - 1].take(512)
+                    }, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                }
+                Hint("Preview limited to six lines and 512 characters per line.")
+            }
+        }
+        if (last > 0) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            TextButton({ page--; reveal = false }, enabled = page > 0) { Text("Earlier findings") }
+            TextButton({ page++; reveal = false }, enabled = page < last) { Text("More findings") }
         }
     }
 }
@@ -237,7 +283,7 @@ private fun EventTrace(f: Findings, raw: String, focus: LoginEvent) {
         HorizontalDivider()
         val label = if (item.success) "Success" else "Failure"
         Text("Line ${item.line} · $label · ${item.before} → ${item.after}", fontWeight = FontWeight.Bold)
-        Hint(listOfNotNull(item.time, item.ip, item.user).joinToString(" · ").ifEmpty { "No identifying fields" })
+        Hint(listOfNotNull(item.time, item.ip, item.destination, item.user).joinToString(" · ").ifEmpty { "No identifying fields" })
         Text(if (item.reported) "Reported sequence. " + item.reason else item.reason)
         if (reveal) {
             val line = lines[item.line - 1]

@@ -11,7 +11,8 @@ const val FAILURE_THRESHOLD = 5
 // retrieved on demand by its physical line number, never copied to a case.
 data class LoginEvent(
     val line: Int, val time: String?, val ip: String?, val user: String?,
-    val success: Boolean, val before: Int, val after: Int, val reported: Boolean = false
+    val success: Boolean, val before: Int, val after: Int, val reported: Boolean = false,
+    val destination: String? = null
 ) {
     val escalated get() = success && before >= FAILURE_THRESHOLD
     val linked get() = ip != null || user != null
@@ -34,7 +35,8 @@ data class Findings(
     val addresses: Set<String>,
     val links: Set<String>,
     val hashes: Set<String>,
-    val events: List<LoginEvent>
+    val events: List<LoginEvent>,
+    val soc: SocEngine.Result
 ) {
     val escalations = events.filter { it.escalated }
     val peak = events.maxOfOrNull { it.after } ?: 0
@@ -43,64 +45,80 @@ data class Findings(
     val anonymous = events.count { !it.linked && !it.reported }
     val rate = if (failures + successes == 0) "N/A" else
         String.format(java.util.Locale.US, "%.1f%%", 100.0 * failures / (failures + successes))
-    val severity = when {
+    val matched = (soc.recognized + events.map { it.line }).size
+    val insufficient = matched * 2 < lines
+    val coverage = "$matched / $lines lines classified"
+    val transfer = if (soc.outboundBytes > 0) String.format(java.util.Locale.US,
+        "%,.0f bytes (%.2f MiB) in flagged outbound records", soc.outboundBytes.toDouble(),
+        soc.outboundBytes / 1048576.0) else null
+    private val loginLevel = when {
         escalations.isNotEmpty() -> "High"
         peak >= FAILURE_THRESHOLD -> "Medium"
-        events.isEmpty() -> "Unknown"
         else -> "Low"
     }
+    private val lead = soc.signals.firstOrNull()?.takeIf {
+        SocEngine.rank(it.severity) >= SocEngine.rank(loginLevel)
+    }
+    val severity = when {
+        insufficient && loginLevel == "Low" && SocEngine.rank(soc.severity) <= 1 -> "Unknown"
+        else -> lead?.severity ?: loginLevel
+    }
     val alert = when {
+        severity == "Unknown" -> "Insufficient detection coverage"
+        lead != null -> lead.title
         escalations.any { it.linked } -> "Suspected successful brute force"
         escalations.isNotEmpty() -> "Possible brute force · identity missing"
-        severity == "Medium" -> "Repeated authentication failures"
-        events.isEmpty() -> "No supported login events"
+        peak >= FAILURE_THRESHOLD -> "Repeated authentication failures"
         else -> "No threshold reached"
     }
     val explanation = when {
-        primary == null -> "No login pattern recognized. Check the format and supply one event per line."
+        severity == "Unknown" -> "Fewer than half the lines were recognized. Check the log format before drawing a conclusion."
+        lead != null -> lead.explanation
+        primary == null -> "No matching rule in the recognized data. Unclassified events still require review."
         primary.escalated && !primary.linked ->
-            "A success follows ${primary.before} failures with no identity. They could belong to different users. Verify the original records."
+            "A success follows ${primary.before} failures with no identity. Check whether the records belong to the same user."
         primary.escalated -> {
             val basis = when {
                 primary.ip == null -> "the same account (source missing)"
                 primary.user == null -> "the same source (account missing)"
                 else -> "the same source and account"
             }
-            "Line ${primary.line} records a success after ${primary.before} failures for $basis. Possible account compromise needs verification."
+            "Line ${primary.line} records a success after ${primary.before} failures for $basis. Verify this login."
         }
-        severity == "Medium" -> "A counter reached $peak failures. No matching success followed that streak."
-        else -> "No sequence reached $FAILURE_THRESHOLD failures before a reset. Check coverage and events outside this sample."
+        peak >= FAILURE_THRESHOLD -> "A counter reached $peak failures. No matching success followed that streak."
+        else -> "No sequence reached $FAILURE_THRESHOLD failures before a reset. Check events outside this sample."
     }
-    val mapping = if (severity in listOf("Medium", "High"))
-        "MITRE ATT&CK · T1110 · Brute Force (suspected)" else null
-    val actions = buildList {
-        if (events.isEmpty()) {
-            add("Check the export format, log source and event order. Retry with the built-in sample.")
-        } else {
-            add("Check event times, source IP, account, device and MFA against the original logs.")
-            if (severity == "High") {
-                add("Confirm the login with the account owner. Inspect new sessions, privilege changes and activity after sign-in.")
-                add("If compromise is confirmed, escalate, revoke sessions and reset credentials under your response policy.")
-            } else if (severity == "Medium") {
-                add("Check for retries, expired credentials or a shared address. Look for later successes and related alerts.")
-            } else {
-                add("Review unrecognized lines and compare with normal activity before closing.")
-            }
+    val mapping = buildList<String> {
+        if (peak >= FAILURE_THRESHOLD) add("T1110")
+        soc.signals.map { it.mapping }.filter { it.isNotBlank() }.forEach { add(it) }
+    }.distinct().takeIf { it.isNotEmpty() }?.joinToString(" · ", prefix = "ATT&CK leads · ")
+    val actions = buildList<String> {
+        addAll(soc.signals.map { it.action }.distinct())
+        if (matched < lines) add("Review unsupported lines in the source export.")
+        if (events.isNotEmpty()) {
+            add("Verify event times, source, destination, account and MFA against the original records.")
+            if (escalations.isNotEmpty()) add("Confirm the login with the account owner and review subsequent sessions.")
+            else if (peak >= FAILURE_THRESHOLD) add("Check retries, expired credentials and shared gateways.")
         }
-    }
+        if (isEmpty()) add("Compare with normal activity and confirm the export covers the incident window.")
+    }.distinct()
 
-    // No raw log, address, account, time or URL is persisted by default.
+    // Bounded case drafts contain counts, rule names and line numbers only.
     val summary get() = buildString {
         appendLine(alert)
-        appendLine("$lines nonblank lines · $failures failures · $successes successes · $rate failure rate")
+        appendLine("$coverage · $failures failures · $successes successes · $rate failure rate")
         appendLine("Peak $peak · ${escalations.size} threshold sequences ending in success")
         appendLine(explanation)
+        transfer?.let { appendLine(it) }
         if (anonymous > 0) appendLine("Missing both identifiers on $anonymous records. Attribution is uncertain.")
-        if (events.any { it.reported }) appendLine("Includes user-reported totals, not individually verified events.")
+        if (events.any { it.reported }) appendLine("Includes reported totals, pending verification.")
+        if (soc.missingTimes > 0) appendLine("${soc.missingTimes} firewall rows lack usable timestamps.")
         mapping?.let { appendLine(it) }
         appendLine("${addresses.size} IPv4 · ${links.size} URLs · ${hashes.size} hash candidates")
-        actions.forEachIndexed { i, s -> appendLine("${i + 1}. $s") }
-    }.trimEnd()
+        soc.signals.take(7).forEach { appendLine("${it.title} · L${it.lines.take(5).joinToString(",")}") }
+        if (soc.signals.size > 7 || soc.omitted > 0) appendLine("Additional findings in the source analysis.")
+        actions.take(4).forEachIndexed { i, s -> appendLine("${i + 1}. $s") }
+    }.trimEnd().let { if (it.length <= 2000) it else it.take(1960) + "\nSummary shortened. Review the log." }
 }
 
 data class Review(val host: String, val flags: List<String>)
@@ -148,16 +166,17 @@ object Analysis {
             (it.toIntOrNull() ?: -1) in 0..255 }
     }
 
-    private data class Identity(val ip: String?, val user: String?)
+    private data class Identity(val ip: String?, val user: String?, val host: String?)
+    private val destination = Regex("""(?i)\b(?:dst|dst_ip|dest_ip|host|computer|destination_ip)["']?\s*[:=]\s*["']?([a-z0-9._-]+)""")
 
     private fun identity(line: String, ips: List<String>): Identity {
         val field = sourceField.find(line) ?: fromField.find(line)
         val ip = if (field != null) {
             field.groupValues[1].removePrefix("::ffff:").substringBefore(':').takeIf(::validIp)
-        } else ips.firstOrNull()
+        } else if (destination.containsMatchIn(line)) null else ips.singleOrNull()
         val user = (accountField.find(line) ?: forUser.find(line))?.groupValues?.get(1)
             ?.takeUnless { it == "-" || it.equals("unknown", true) || it.equals("null", true) }
-        return Identity(ip, user)
+        return Identity(ip, user, destination.find(line)?.groupValues?.get(1))
     }
 
     // File order, one event per line. Never merge a known account or IP with a
@@ -167,13 +186,22 @@ object Analysis {
         val addresses = linkedSetOf<String>()
         val links = linkedSetOf<String>()
         val hashes = linkedSetOf<String>()
+        val soc = SocEngine.inspect(text)
         val streak = mutableMapOf<Identity, Int>()
         val repeated = linkedSetOf<String>()
         val followed = linkedSetOf<String>()
         val events = mutableListOf<LoginEvent>()
         var lines = 0
-        var failures = 0
-        var successes = 0
+        var failures = soc.firewallFailures
+        var successes = soc.firewallSuccesses
+        for (record in soc.logins) {
+            val event = LoginEvent(record.line, record.time.ifBlank { null }, record.source,
+                record.user.ifBlank { null }, record.success, record.before, record.after,
+                record.aggregate, record.destination)
+            events.add(event)
+            if (event.escalated) followed.add(record.source)
+            if (event.after >= FAILURE_THRESHOLD) repeated.add(record.source)
+        }
         for ((index, line) in text.lineSequence().withIndex()) {
             if (line.isBlank()) continue
             lines++
@@ -181,6 +209,8 @@ object Analysis {
             addresses.addAll(ips)
             url.findAll(line).forEach { links.add(it.value.trimEnd('.', ',', ';', ')', ']')) }
             hash.findAll(line).forEach { hashes.add(it.value.lowercase()) }
+            // A recognized firewall or HTTP row must never be reinterpreted as a second login.
+            if (index + 1 in soc.structured) continue
             val total = report.matchEntire(line)?.groupValues?.get(1)?.toInt()
             if (total != null) {
                 failures += total
@@ -204,7 +234,7 @@ object Analysis {
             }
             events.add(LoginEvent(index + 1, timestamp.find(line)?.value, key.ip, key.user, ok, before, after))
         }
-        return Findings(lines, failures, successes, repeated, followed, addresses, links, hashes, events)
+        return Findings(lines, failures, successes, repeated, followed, addresses, links, hashes, events, soc)
     }
 
     // A lexical review. No DNS, HTTP requests or reputation lookup.
@@ -213,7 +243,7 @@ object Analysis {
         require(text.length in 1..4096) { "Enter an HTTP or HTTPS URL up to 4,096 characters." }
         val uri = runCatching { URI(text) }.getOrNull()
         require(uri != null && uri.scheme?.lowercase() in listOf("http", "https") &&
-            !uri.host.isNullOrBlank() && uri.port <= 65535) {
+            !uri.host.isNullOrBlank() && (uri.port == -1 || uri.port in 1..65535) && !uri.rawAuthority.endsWith(":")) {
             "Use a full HTTP or HTTPS URL with an ASCII or punycode host."
         }
         val host = uri.host.lowercase()
@@ -250,6 +280,7 @@ object Analysis {
         while (true) {
             val n = bytes.read(buffer)
             if (n < 0) break
+            check(n > 0) { "File provider stopped reading." }
             md.update(buffer, 0, n)
         }
         return md.digest().joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
@@ -257,6 +288,7 @@ object Analysis {
 
     fun matches(digest: String, expected: String): Boolean {
         val value = expected.trim()
+        require(digest.length in listOf(64, 128) && digest.all { it in "0123456789abcdefABCDEF" })
         require(value.length == digest.length && value.all { it in "0123456789abcdefABCDEF" }) {
             "Expected digest must contain " + digest.length + " hex digits."
         }

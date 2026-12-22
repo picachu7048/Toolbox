@@ -42,7 +42,8 @@ internal fun Register(items: List<Incident>, busy: Boolean, edit: (Incident) -> 
         items.filter {
             (filter == "All" || it.status == filter) &&
                 (it.title.contains(query, true) || it.notes.contains(query, true) ||
-                    it.verdict.contains(query, true) || it.source.contains(query, true))
+                    it.verdict.contains(query, true) || it.source.contains(query, true) ||
+                    it.severity.contains(query, true) || it.id.toString() == query.removePrefix("#"))
         }
     }
     var exporting by remember { mutableStateOf(false) }
