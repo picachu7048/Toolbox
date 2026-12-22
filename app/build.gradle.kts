@@ -12,13 +12,20 @@ android {
         applicationId = "com.example.asciibinaryapp"
         minSdk = 21
         targetSdk = 35
-        versionCode = 4
-        versionName = "2.1"
+        versionCode = 5
+        versionName = "3.0"
 
+        manifestPlaceholders["toolboxLabel"] = "@string/app_name"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
+        debug {
+            // Separate sandbox so an independently signed demo never requires deleting 2.1.
+            applicationIdSuffix = ".v3"
+            resValue("string", "debug_toolbox_label", "Toolbox 3.0")
+            manifestPlaceholders["toolboxLabel"] = "@string/debug_toolbox_label"
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

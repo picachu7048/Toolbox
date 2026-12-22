@@ -28,7 +28,7 @@ private enum class Page(val title: String, val icon: Glyph) {
 }
 
 internal enum class Tool(val title: String, val hint: String, val glyph: Glyph) {
-    LOG("Log analysis", "Review login events in order", Glyph.File),
+    LOG("Log analysis", "Review logins, firewall and web activity", Glyph.File),
     IOC("IOC extractor", "Find IPv4, URLs and hash candidates", Glyph.Search),
     URL("URL review", "Inspect a link without opening it", Glyph.Link),
     HASH("Hash generator", "Calculate SHA-256 or SHA-512", Glyph.Hash),
@@ -111,7 +111,7 @@ internal fun Workbench(lock: AppLock, dark: Boolean, onTheme: () -> Unit) {
                             ToolScreen(chosen, demo, onCase = { if (!busy) editor = it })
                         }
                         page == Page.HOME -> {
-                            BrandBar(dark, onTheme, "Offline security toolkit")
+                            BrandBar(dark, onTheme, "Offline security toolkit · 3.0")
                             Dashboard(cases, lock, open = { go(Page.TOOLS, Tool.LOG, it) },
                                 viewCases = { go(Page.CASES) }, tools = { go(Page.TOOLS) })
                         }
@@ -198,7 +198,7 @@ private fun Dashboard(
             }
             Row(Modifier.fillMaxWidth()) {
                 val metrics = listOf("Open" to cases.count { !it.closed },
-                    "High risk" to cases.count { !it.closed && it.severity == "High" },
+                    "High risk" to cases.count { !it.closed && it.severity in listOf("High", "Critical") },
                     "Closed" to cases.count { it.closed })
                 metrics.forEach { (name, value) ->
                     Column(Modifier.weight(1f)) {
@@ -242,6 +242,7 @@ private fun Dashboard(
             val portion = count.toFloat() / cases.size.coerceAtLeast(1)
             val fill by animateFloatAsState(portion, tween(260), label = "Severity")
             val hue = when (level) {
+                "Critical" -> Color(0xFFD33555)
                 "High" -> Color(0xFFE56C62)
                 "Medium" -> Color(0xFFDBA33C)
                 else -> colors.primary

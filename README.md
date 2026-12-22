@@ -1,35 +1,36 @@
-# Toolbox 2.1
+# Toolbox 3.0
 
-An offline Android toolkit for reviewing security training logs and documenting incidents. Import a small text file, inspect the evidence, classify an incident and export a report. Built with Kotlin, Jetpack Compose, SQLite and AndroidX Biometric.
+An offline Android toolkit for reviewing small training logs and documenting incidents. Built with Kotlin, Java, Jetpack Compose and SQLite. The app has no internet permission.
 
-[Install](#install-on-android) · [Try a case](#try-a-case) · [Tools](#tools) · [Project design](docs/PROJECT.md) · [Build](#build-and-run) · [Tests](#tests)
+[Try the firewall case](#firewall-demo) · [Tools](#tools) · [Build locally](#build-and-run) · [Tests](#tests)
 
-## Install on Android
+## Android test build
 
-**[Download Toolbox-debug.apk](https://github.com/picachu7048/Toolbox/actions/runs/50722675895/artifacts/17405411859)** · [Verified Android build](https://github.com/picachu7048/Toolbox/actions/runs/50722675895)
+The [3.0 branch checks](https://github.com/picachu7048/Toolbox/actions/workflows/android.yml?query=branch%3Atoolbox-3.0) produce **Toolbox-3.0-debug.apk** after a successful build and signature check. Check the exact run for JVM and emulator test results. This is a portfolio test build. The debug package is `com.example.asciibinaryapp.v3`, so 2.1 can stay installed. The new debug app has an independent, initially empty case register. Original cases remain in 2.1. Do not uninstall a copy containing data you need. A same-package upgrade signed with the same key migrates the existing SQLite register.
 
-Version 2.1 (build 4) · Android 5.0 or later · Debug APK for testing · Link expires 21 March 2027 (UTC)
+## Firewall demo
 
-1. Sign in to GitHub on your phone, download the APK and open it from **Downloads**.
-2. If Android asks for permission to install from that browser or file manager, grant it only for this installation. Leave Play Protect enabled.
-3. Open **Toolbox** from the launcher. The home screen shows the case overview.
+Download the [synthetic eight-line log](app/src/test/resources/dummy_firewall_breach.txt) as raw text. Open **Investigate logs**, choose **Import file**, then **Analyze log**.
 
-**Before replacing Toolbox 2.0**
+| Source lines | Expected evidence |
+| --- | --- |
+| 1 | Allowed HTTPS. No authentication inference. |
+| 2 to 4 | Three distinct denied ports on the same destination. |
+| 5 to 6 | 25 reported SSH failures, then a reported success. Authentication failure rate of 96.2%. |
+| 7 | A 50 MiB allowed outbound record from the affected host. |
+| 8 | IPS block with matching endpoints, protocol and destination port. |
 
-This debug build uses the same application ID and a different signing certificate. Android cannot install it over the previous GitHub test APK. First export **All** cases as CSV and PDF, copy both outside the app and check that the files open. Uninstalling erases the private register. Toolbox does not restore exported cases automatically. Keep the old copy if you need its live database.
+The combined pattern reaches **Critical**. Check authentication, endpoint and data transfer records before concluding that an account was compromised or data was stolen. A block does not establish host containment. Try changing the source on line 7. The shorter authentication chain should still trigger, and Critical should disappear.
 
-<details>
-<summary>Verify the APK or find a fresh build</summary>
+### Rule scope and limits
 
-SHA-256 of this download
-
-```text
-7263ce64cdd5dd5520e6f48380181f6aea312e5eb49fe1b3927cc5259d3cb979
-```
-
-GitHub retains this artifact for up to 90 days. For another build, open [Android checks](https://github.com/picachu7048/Toolbox/actions/workflows/android.yml?query=branch%3Amaster) and select a successful master run that includes the APK. Check its own digest before installation. A new build may have a different debug certificate.
-
-</details>
+* One record per physical line. File import supports up to 64 KiB of UTF-8. Paste supports up to 65,536 UTF-16 units. Keep original logs separate. Only the first 100 findings by priority are displayed.
+* IPv4 firewall inputs support flat key/value rows, simple one-line JSON fields and single-line CSV with named headers. Use action, src, dst, dpt and optional proto, user, attempts, status, msg, bytes_out and rule. Use an ISO timestamp with offset at the start of the row or a timestamp field. CSV headers count toward input lines. Nested objects and multiline CSV are outside the supported format.
+* Time-based firewall rules sort by timestamp and retain physical line numbers. Each correlation stage allows up to five minutes. Missing timestamps disable cross-row firewall links. Repeated failures need five attempts. A success needs explicit authentication evidence and matching source, destination, account and port. Five distinct accounts produce a possible spraying signal. Three distinct denied destination ports produce a scan lead.
+* The outbound rule uses a minimum of 10 MiB per allowed record from a private IPv4 address to a nonprivate destination, with local and multicast exclusions. A large record alone is Medium. A transfer from a host with the preceding suspicious login sequence is Critical. Volumes sum flagged records and can include repeated exports. Validate legitimate backups and organizational thresholds.
+* Selected Windows IDs provide review leads for log clearing, policy changes, account creation, group changes, services, scheduled tasks and Defender events. Verify provider and change authorization. Web checks inspect common access log request targets or method, path and status fields for selected SQL, script and traversal patterns. HTTP status alone cannot establish exploitation.
+* Coverage counts recognized rows. Below 50% coverage a low or absent signal becomes Unknown. Stronger findings remain visible with a coverage warning. This is a heuristic, not measured real-world detection accuracy. The engine does not infer malware, C2, lateral movement or service disruption from a port alone. There is no live monitoring or automatic containment.
+* Reference material includes [Windows audit policy](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/plan/security-best-practices/advanced-audit-policy-configuration), [Defender event IDs](https://learn.microsoft.com/en-us/defender-endpoint/troubleshoot-microsoft-defender-antivirus) and [MITRE ATT&CK](https://attack.mitre.org/techniques/T1110/). Mappings are investigation leads.
 
 ## Try a case
 
@@ -37,9 +38,9 @@ GitHub retains this artifact for up to 90 days. For another build, open [Android
 2. Tap **Show event trace → Key event**. Check the account, IP and time against the original evidence. **Show raw lines** reveals an on-device preview. **Create incident** starts a Pending case without identifiers or raw lines.
 3. Set the severity, add a sanitized note and choose **Pending**, **True positive** or **False positive**. Tap **Save incident**.
 4. In **Cases**, search for the incident, tap it to edit, and mark it closed when appropriate. **Save PDF** and **Save CSV** export the filtered list.
-5. Return to **Home** to compare open and closed totals. High risk counts open high-severity cases. The severity chart covers all saved cases.
+5. Return to **Home** to compare open and closed totals. High risk counts open High and Critical cases. The severity chart covers all saved cases.
 
-The [design notes](docs/PROJECT.md) cover the data flow, schema, acceptance checks and a demonstration with a different source address.
+The legacy 2.1 [design notes](docs/PROJECT.md) cover the data flow, schema, acceptance checks and a demonstration with a different source address.
 
 ### Import a training file
 
@@ -55,7 +56,7 @@ Use **File integrity** with SHA-256 to check the raw file. Its digest differs fr
 
 | Feature | What it does |
 | --- | --- |
-| Log analysis | Reviews ordered login events pasted as text or imported from a UTF-8 file up to 64 KiB |
+| Log analysis | Reviews authentication, firewall, selected Windows and web records pasted as text or imported from a UTF-8 file up to 64 KiB |
 | IOC extractor | Deduplicates IPv4 addresses, HTTP(S) URLs and 32, 40, 64 or 128 digit hexadecimal candidates |
 | URL review | Checks the parsed host, user information, HTTP, literal IPs, punycode, port, length and subdomains locally |
 | Hash generator | Calculates SHA-256 or SHA-512 for exact UTF-8 text |
@@ -67,7 +68,7 @@ Use **File integrity** with SHA-256 to check the raw file. Its digest differs fr
 
 ### How to interpret the results
 
-Input is oldest first, one event per line. Toolbox recognizes selected SSH messages, Windows 4625/4624 event IDs, login phrases and authentication status fields. Explicit source fields take precedence over the first IPv4 address. Each distinct source and account pair has its own failure count. A missing identifier must match a missing identifier. A login success resets only its own count.
+For standalone authentication records use oldest first, one event per line. Toolbox recognizes selected SSH messages, Windows 4625/4624 event IDs, login phrases and authentication status fields. Explicit source fields take precedence. A single IPv4 may serve as source when no destination is labeled. Each combination of source, account and destination has its own failure count. A missing identifier must match a missing identifier. A login success resets only its own count.
 
 | Input pattern | Expected review |
 | --- | --- |
@@ -97,7 +98,7 @@ Input is oldest first, one event per line. Toolbox recognizes selected SSH messa
 10:15:00 src_ip=192.0.2.55 user=demo action=login status=success
 ```
 
-The report includes the authentication totals, decision evidence, [MITRE ATT&CK T1110](https://attack.mitre.org/techniques/T1110/) when relevant and recommended checks. Five failures reach Medium. A later matching success raises the priority to High. This is a triage rule. Verify the time span, MFA, host, account owner and post-login activity before concluding compromise. Timestamps are displayed as supplied without enforcing a time window. The parser also accepts the explicit summary `15 failed login attempts followed by 1 successful login` as reported information. Use the summary or the raw records to avoid counting a sequence twice.
+The report includes the authentication totals, decision evidence, [MITRE ATT&CK T1110](https://attack.mitre.org/techniques/T1110/) when relevant and recommended checks. Five failures reach Medium. A later matching success raises the priority to High. This is a triage rule. Verify the time span, MFA, host, account owner and post-login activity before concluding compromise. Standalone login strings use file order without a time window. The parser also accepts the explicit summary `15 failed login attempts followed by 1 successful login` as reported information. Use the summary or the raw records to avoid counting a sequence twice.
 
 The app lists up to 40 candidates per type and counts the full set. An extracted string is only a lead. A URL with no flags can still be malicious. A digest match only establishes agreement with the supplied reference.
 
@@ -148,7 +149,7 @@ Toolbox checks that each label matches its numeric value. Legacy Hex and Decimal
 ## Build and run
 
 ```sh
-git clone https://github.com/picachu7048/Toolbox.git
+git clone -b toolbox-3.0 https://github.com/picachu7048/Toolbox.git
 cd Toolbox
 ```
 
@@ -165,7 +166,7 @@ The debug APK appears at `app/build/outputs/apk/debug/app-debug.apk` after a suc
 
 ## Tests
 
-[Android 15 validation](https://github.com/picachu7048/Toolbox/actions/runs/50721753249) · 32 JVM tests and 17 Android 15 tests passed.
+Run `sh qa/run.sh` on JDK 17 or 21 for 130 offline Java scenarios. The suite accepts an alternate eight-line fixture path as its first argument. It covers the Java analysis core separately from Kotlin integration, Android UI and storage. A passing scenario count is limited to the supplied examples and thresholds.
 
 | Check | Windows PowerShell | macOS or Linux |
 | --- | --- | --- |
@@ -174,4 +175,4 @@ The debug APK appears at `app/build/outputs/apk/debug/app-debug.apk` after a suc
 
 The [unit tests](app/src/test/java/com/example/asciibinaryapp) cover conversions, event correlation, format validation, URL review and digest comparisons. The [instrumentation tests](app/src/androidTest/java/com/example/asciibinaryapp) exercise UI flows, database persistence, bounded file input and report generation. Run them on a dedicated test device or emulator with no personal data. The Android document tests supply a simulated picker response and use a real temporary content URI. The lock test checks startup protection and screen capture restriction. The OS picker, biometric enrollment and live credential challenge still require a physical check.
 
-[GitHub Actions](.github/workflows/android.yml) builds the app and runs the JVM tests. Pull requests and manual runs also use an Android 15 emulator. The master build verifies the APK signature, launcher label and artifact digest. Check biometric enrollment, lock behavior, the document picker and exported reports on the intended physical phone before relying on them.
+[GitHub Actions](.github/workflows/android.yml) builds the app and runs the JVM tests. The 3.0 branch, pull requests and manual runs also use an Android 15 emulator. The APK job verifies the APK signature, launcher label and artifact digest. Check biometric enrollment, lock behavior, the document picker and exported reports on the intended physical phone before relying on them.

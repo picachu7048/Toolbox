@@ -14,7 +14,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
-val severities = listOf("Low", "Medium", "High")
+val severities = listOf("Low", "Medium", "High", "Critical")
 val verdicts = listOf("Pending", "True positive", "False positive")
 
 data class Incident(
@@ -35,19 +35,27 @@ data class Incident(
 
 // Only explicit case saves reach this database. Keep one connection pool per app process.
 class IncidentStore(context: Context, name: String? = "incidents.db") :
-    SQLiteOpenHelper(context.applicationContext, name, null, 1) {
+    SQLiteOpenHelper(context.applicationContext, name, null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             "CREATE TABLE incidents (" +
                 "id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, source TEXT NOT NULL, " +
-                "severity TEXT NOT NULL CHECK(severity IN ('Low','Medium','High')), " +
+                "severity TEXT NOT NULL CHECK(severity IN ('Low','Medium','High','Critical')), " +
                 "verdict TEXT NOT NULL CHECK(verdict IN ('Pending','True positive','False positive')), " +
                 "closed INTEGER NOT NULL CHECK(closed IN (0,1)), notes TEXT NOT NULL, created INTEGER NOT NULL)"
         )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        error("A non-destructive database migration is required.")
+        check(oldVersion == 1 && newVersion == 2)
+        // SQLiteOpenHelper wraps upgrades in a transaction. Keep IDs and all existing case fields.
+        db.execSQL("ALTER TABLE incidents RENAME TO incidents_v1")
+        onCreate(db)
+        val fields = "id,title,source,severity,verdict,closed,notes,created"
+        db.execSQL("INSERT INTO incidents ($fields) SELECT $fields FROM incidents_v1")
+        db.execSQL("UPDATE sqlite_sequence SET seq=MAX(seq, COALESCE(" +
+            "(SELECT seq FROM sqlite_sequence WHERE name='incidents_v1'),0)) WHERE name='incidents'")
+        db.execSQL("DROP TABLE incidents_v1")
     }
 
     fun save(item: Incident) {
