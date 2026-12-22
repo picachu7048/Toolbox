@@ -4,9 +4,19 @@ An offline Android toolkit for reviewing small training logs and documenting inc
 
 [Try the firewall case](#firewall-demo) · [Tools](#tools) · [Build locally](#build-and-run) · [Tests](#tests)
 
-## Android test build
+## Download for Android
 
-The [3.0 branch checks](https://github.com/picachu7048/Toolbox/actions/workflows/android.yml?query=branch%3Atoolbox-3.0) produce **Toolbox-3.0-debug.apk** after a successful build and signature check. Check the exact run for JVM and emulator test results. This is a portfolio test build. The debug package is `com.example.asciibinaryapp.v3`, so 2.1 can stay installed. The new debug app has an independent, initially empty case register. Original cases remain in 2.1. Do not uninstall a copy containing data you need. A same-package upgrade signed with the same key migrates the existing SQLite register.
+**[Download Toolbox 3.0 APK](https://github.com/picachu7048/Toolbox/releases/download/v3.0/Toolbox-3.0-debug.apk)** · [Release notes](https://github.com/picachu7048/Toolbox/releases/tag/v3.0) · [Verified build and tests](https://github.com/picachu7048/Toolbox/actions/runs/51159188551)
+
+**Version 3.0 (5)** · Android 5.0+ · 10.6 MiB · Debug build for training and testing
+
+SHA-256 for the APK above
+
+```text
+11ff2f1040b82440b2392b5e36de7916f5d9c2ef4451a23709762ee5a086c930
+```
+
+The debug package is `com.example.asciibinaryapp.v3`, so 2.1 can stay installed. The new debug app has an independent, initially empty case register. Original cases remain in 2.1. Do not uninstall a copy containing data you need. A same-package upgrade signed with the same key migrates the existing SQLite register.
 
 ## Firewall demo
 
@@ -149,7 +159,7 @@ Toolbox checks that each label matches its numeric value. Legacy Hex and Decimal
 ## Build and run
 
 ```sh
-git clone -b toolbox-3.0 https://github.com/picachu7048/Toolbox.git
+git clone -b v3.0 https://github.com/picachu7048/Toolbox.git
 cd Toolbox
 ```
 
