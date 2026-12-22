@@ -1,1134 +1,143 @@
-name: Prepare Toolbox 3.0 branch
+name: Android checks
 
-# One-time source import on this branch only. No release or merge.
 on:
+  workflow_dispatch:
   push:
-    branches: [toolbox-3.0]
-    paths: ['.github/workflows/android.yml']
+    paths:
+      - 'app/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - 'gradlew'
+      - '.github/workflows/android.yml'
+  pull_request:
+    branches: [master]
 
-permissions: {}
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  apply-reviewed-source:
-    if: github.repository == 'picachu7048/Toolbox' && github.actor == 'picachu7048' && github.event.before == '26344cc39333ed87f2be3690a088198381ba1ef4'
+  build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: write
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          fetch-depth: 2
-      - name: Verify the starting branch and commit
+          persist-credentials: false
+      - name: Run JVM tests and compile the app and device tests
         run: |
-          set -eu
-          test "$GITHUB_REF" = refs/heads/toolbox-3.0
-          test "$(git rev-parse HEAD^)" = 26344cc39333ed87f2be3690a088198381ba1ef4
-          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/android.yml
-      - name: Stage reviewed source diff, part 1 of 6
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          sh qa/run.sh
+          sh ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Report unit test counts
+        if: always()
         run: |
-          cat > "$RUNNER_TEMP/toolbox.diff" <<'TOOLBOX_DIFF'
-          diff --git a/README.md b/README.md
-          index e22ef07..8819ef2 100644
-          --- a/README.md
-          +++ b/README.md
-          @@ -1 +1 @@
-          -# Toolbox 2.1
-          +# Toolbox 3.0
-          @@ -3 +3 @@
-          -An offline Android toolkit for reviewing security training logs and documenting incidents. Import a small text file, inspect the evidence, classify an incident and export a report. Built with Kotlin, Jetpack Compose, SQLite and AndroidX Biometric.
-          +An offline Android toolkit for reviewing small training logs and documenting incidents. Built with Kotlin, Java, Jetpack Compose and SQLite. The app has no internet permission.
-          @@ -5 +5 @@ An offline Android toolkit for reviewing security training logs and documenting
-          -[Install](#install-on-android) · [Try a case](#try-a-case) · [Tools](#tools) · [Project design](docs/PROJECT.md) · [Build](#build-and-run) · [Tests](#tests)
-          +[Try the firewall case](#firewall-demo) · [Tools](#tools) · [Build locally](#build-and-run) · [Tests](#tests)
-          @@ -7 +7 @@ An offline Android toolkit for reviewing security training logs and documenting
-          -## Install on Android
-          +## Android test build
-          @@ -9 +9 @@ An offline Android toolkit for reviewing security training logs and documenting
-          -**[Download Toolbox-debug.apk](https://github.com/picachu7048/Toolbox/actions/runs/50722675895/artifacts/17405411859)** · [Verified Android build](https://github.com/picachu7048/Toolbox/actions/runs/50722675895)
-          +The [3.0 branch checks](https://github.com/picachu7048/Toolbox/actions/workflows/android.yml?query=branch%3Atoolbox-3.0) produce **Toolbox-3.0-debug.apk** after a successful build and signature check. Check the exact run for JVM and emulator test results. This is a portfolio test build. The debug package is `com.example.asciibinaryapp.v3`, so 2.1 can stay installed. The new debug app has an independent, initially empty case register. Original cases remain in 2.1. Do not uninstall a copy containing data you need. A same-package upgrade signed with the same key migrates the existing SQLite register.
-          @@ -11 +11 @@ An offline Android toolkit for reviewing security training logs and documenting
-          -Version 2.1 (build 4) · Android 5.0 or later · Debug APK for testing · Link expires 21 March 2027 (UTC)
-          +## Firewall demo
-          @@ -13,3 +13 @@ Version 2.1 (build 4) · Android 5.0 or later · Debug APK for testing · Link e
-          -1. Sign in to GitHub on your phone, download the APK and open it from **Downloads**.
-          -2. If Android asks for permission to install from that browser or file manager, grant it only for this installation. Leave Play Protect enabled.
-          -3. Open **Toolbox** from the launcher. The home screen shows the case overview.
-          +Download the [synthetic eight-line log](app/src/test/resources/dummy_firewall_breach.txt) as raw text. Open **Investigate logs**, choose **Import file**, then **Analyze log**.
-          @@ -17,8 +15,7 @@ Version 2.1 (build 4) · Android 5.0 or later · Debug APK for testing · Link e
-          -**Before replacing Toolbox 2.0**
-          -
-          -This debug build uses the same application ID and a different signing certificate. Android cannot install it over the previous GitHub test APK. First export **All** cases as CSV and PDF, copy both outside the app and check that the files open. Uninstalling erases the private register. Toolbox does not restore exported cases automatically. Keep the old copy if you need its live database.
-          -
-          -<details>
-          -<summary>Verify the APK or find a fresh build</summary>
-          -
-          -SHA-256 of this download
-          +| Source lines | Expected evidence |
-          +| --- | --- |
-          +| 1 | Allowed HTTPS. No authentication inference. |
-          +| 2 to 4 | Three distinct denied ports on the same destination. |
-          +| 5 to 6 | 25 reported SSH failures, then a reported success. Authentication failure rate of 96.2%. |
-          +| 7 | A 50 MiB allowed outbound record from the affected host. |
-          +| 8 | IPS block with matching endpoints, protocol and destination port. |
-          @@ -26,3 +23 @@ SHA-256 of this download
-          -```text
-          -7263ce64cdd5dd5520e6f48380181f6aea312e5eb49fe1b3927cc5259d3cb979
-          -```
-          +The combined pattern reaches **Critical**. Check authentication, endpoint and data transfer records before concluding that an account was compromised or data was stolen. A block does not establish host containment. Try changing the source on line 7. The shorter authentication chain should still trigger, and Critical should disappear.
-          @@ -30 +25 @@ SHA-256 of this download
-          -GitHub retains this artifact for up to 90 days. For another build, open [Android checks](https://github.com/picachu7048/Toolbox/actions/workflows/android.yml?query=branch%3Amaster) and select a successful master run that includes the APK. Check its own digest before installation. A new build may have a different debug certificate.
-          +### Rule scope and limits
-          @@ -32 +27,7 @@ GitHub retains this artifact for up to 90 days. For another build, open [Android
-          -</details>
-          +* One record per physical line. File import supports up to 64 KiB of UTF-8. Paste supports up to 65,536 UTF-16 units. Keep original logs separate. Only the first 100 findings by priority are displayed.
-          +* IPv4 firewall inputs support flat key/value rows, simple one-line JSON fields and single-line CSV with named headers. Use action, src, dst, dpt and optional proto, user, attempts, status, msg, bytes_out and rule. Use an ISO timestamp with offset at the start of the row or a timestamp field. CSV headers count toward input lines. Nested objects and multiline CSV are outside the supported format.
-          +* Time-based firewall rules sort by timestamp and retain physical line numbers. Each correlation stage allows up to five minutes. Missing timestamps disable cross-row firewall links. Repeated failures need five attempts. A success needs explicit authentication evidence and matching source, destination, account and port. Five distinct accounts produce a possible spraying signal. Three distinct denied destination ports produce a scan lead.
-          +* The outbound rule uses a minimum of 10 MiB per allowed record from a private IPv4 address to a nonprivate destination, with local and multicast exclusions. A large record alone is Medium. A transfer from a host with the preceding suspicious login sequence is Critical. Volumes sum flagged records and can include repeated exports. Validate legitimate backups and organizational thresholds.
-          +* Selected Windows IDs provide review leads for log clearing, policy changes, account creation, group changes, services, scheduled tasks and Defender events. Verify provider and change authorization. Web checks inspect common access log request targets or method, path and status fields for selected SQL, script and traversal patterns. HTTP status alone cannot establish exploitation.
-          +* Coverage counts recognized rows. Below 50% coverage a low or absent signal becomes Unknown. Stronger findings remain visible with a coverage warning. This is a heuristic, not measured real-world detection accuracy. The engine does not infer malware, C2, lateral movement or service disruption from a port alone. There is no live monitoring or automatic containment.
-          +* Reference material includes [Windows audit policy](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/plan/security-best-practices/advanced-audit-policy-configuration), [Defender event IDs](https://learn.microsoft.com/en-us/defender-endpoint/troubleshoot-microsoft-defender-antivirus) and [MITRE ATT&CK](https://attack.mitre.org/techniques/T1110/). Mappings are investigation leads.
-          @@ -40 +41 @@ GitHub retains this artifact for up to 90 days. For another build, open [Android
-          -5. Return to **Home** to compare open and closed totals. High risk counts open high-severity cases. The severity chart covers all saved cases.
-          +5. Return to **Home** to compare open and closed totals. High risk counts open High and Critical cases. The severity chart covers all saved cases.
-          @@ -42 +43 @@ GitHub retains this artifact for up to 90 days. For another build, open [Android
-          -The [design notes](docs/PROJECT.md) cover the data flow, schema, acceptance checks and a demonstration with a different source address.
-          +The legacy 2.1 [design notes](docs/PROJECT.md) cover the data flow, schema, acceptance checks and a demonstration with a different source address.
-          @@ -58 +59 @@ Use **File integrity** with SHA-256 to check the raw file. Its digest differs fr
-          -| Log analysis | Reviews ordered login events pasted as text or imported from a UTF-8 file up to 64 KiB |
-          +| Log analysis | Reviews authentication, firewall, selected Windows and web records pasted as text or imported from a UTF-8 file up to 64 KiB |
-          @@ -70 +71 @@ Use **File integrity** with SHA-256 to check the raw file. Its digest differs fr
-          -Input is oldest first, one event per line. Toolbox recognizes selected SSH messages, Windows 4625/4624 event IDs, login phrases and authentication status fields. Explicit source fields take precedence over the first IPv4 address. Each distinct source and account pair has its own failure count. A missing identifier must match a missing identifier. A login success resets only its own count.
-          +For standalone authentication records use oldest first, one event per line. Toolbox recognizes selected SSH messages, Windows 4625/4624 event IDs, login phrases and authentication status fields. Explicit source fields take precedence. A single IPv4 may serve as source when no destination is labeled. Each combination of source, account and destination has its own failure count. A missing identifier must match a missing identifier. A login success resets only its own count.
-          @@ -100 +101 @@ Input is oldest first, one event per line. Toolbox recognizes selected SSH messa
-          -The report includes the authentication totals, decision evidence, [MITRE ATT&CK T1110](https://attack.mitre.org/techniques/T1110/) when relevant and recommended checks. Five failures reach Medium. A later matching success raises the priority to High. This is a triage rule. Verify the time span, MFA, host, account owner and post-login activity before concluding compromise. Timestamps are displayed as supplied without enforcing a time window. The parser also accepts the explicit summary `15 failed login attempts followed by 1 successful login` as reported information. Use the summary or the raw records to avoid counting a sequence twice.
-          +The report includes the authentication totals, decision evidence, [MITRE ATT&CK T1110](https://attack.mitre.org/techniques/T1110/) when relevant and recommended checks. Five failures reach Medium. A later matching success raises the priority to High. This is a triage rule. Verify the time span, MFA, host, account owner and post-login activity before concluding compromise. Standalone login strings use file order without a time window. The parser also accepts the explicit summary `15 failed login attempts followed by 1 successful login` as reported information. Use the summary or the raw records to avoid counting a sequence twice.
-          @@ -151 +152 @@ Toolbox checks that each label matches its numeric value. Legacy Hex and Decimal
-          -git clone https://github.com/picachu7048/Toolbox.git
-          +git clone -b toolbox-3.0 https://github.com/picachu7048/Toolbox.git
-          @@ -168 +169 @@ The debug APK appears at `app/build/outputs/apk/debug/app-debug.apk` after a suc
-          -[Android 15 validation](https://github.com/picachu7048/Toolbox/actions/runs/50721753249) · 32 JVM tests and 17 Android 15 tests passed.
-          +Run `sh qa/run.sh` on JDK 17 or 21 for 130 offline Java scenarios. The suite accepts an alternate eight-line fixture path as its first argument. It covers the Java analysis core separately from Kotlin integration, Android UI and storage. A passing scenario count is limited to the supplied examples and thresholds.
-          @@ -177 +178 @@ The [unit tests](app/src/test/java/com/example/asciibinaryapp) cover conversions
-          -[GitHub Actions](.github/workflows/android.yml) builds the app and runs the JVM tests. Pull requests and manual runs also use an Android 15 emulator. The master build verifies the APK signature, launcher label and artifact digest. Check biometric enrollment, lock behavior, the document picker and exported reports on the intended physical phone before relying on them.
-          +[GitHub Actions](.github/workflows/android.yml) builds the app and runs the JVM tests. The 3.0 branch, pull requests and manual runs also use an Android 15 emulator. The APK job verifies the APK signature, launcher label and artifact digest. Check biometric enrollment, lock behavior, the document picker and exported reports on the intended physical phone before relying on them.
-          diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-          index 6e3ecee..7c15158 100644
-          --- a/app/build.gradle.kts
-          +++ b/app/build.gradle.kts
-          @@ -15,2 +15,2 @@ android {
-          -        versionCode = 4
-          -        versionName = "2.1"
-          +        versionCode = 5
-          +        versionName = "3.0"
-          @@ -17,0 +18 @@ android {
-          +        manifestPlaceholders["toolboxLabel"] = "@string/app_name"
-          @@ -21,0 +23,6 @@ android {
-          +        debug {
-          +            // Separate sandbox so an independently signed demo never requires deleting 2.1.
-          +            applicationIdSuffix = ".v3"
-          +            resValue("string", "debug_toolbox_label", "Toolbox 3.0")
-          +            manifestPlaceholders["toolboxLabel"] = "@string/debug_toolbox_label"
-          +        }
-          diff --git a/app/src/androidTest/java/com/example/asciibinaryapp/UpgradeTest.kt b/app/src/androidTest/java/com/example/asciibinaryapp/UpgradeTest.kt
-          new file mode 100644
-          index 0000000..47a36f3
-          --- /dev/null
-          +++ b/app/src/androidTest/java/com/example/asciibinaryapp/UpgradeTest.kt
-          @@ -0,0 +1,51 @@
-          +package com.example.asciibinaryapp
-          +
-          +import android.content.Context
-          +import androidx.compose.ui.test.*
-          +import androidx.compose.ui.test.junit4.createAndroidComposeRule
-          +import org.junit.Assert.*
-          +import org.junit.Rule
-          +import org.junit.Test
-          +
-          +class UpgradeTest {
-          +    @get:Rule val screen = createAndroidComposeRule<MainActivity>()
-          +
-          +    @Test fun versionOneDatabaseRetainsClosedCasesAndAcceptsCritical() {
-          +        val context = screen.activity.applicationContext
-          +        val name = "upgrade-" + System.nanoTime() + ".db"
-          +        try {
-          +            context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { db ->
-          +                db.execSQL("CREATE TABLE incidents (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, " +
-          +                    "source TEXT NOT NULL, severity TEXT NOT NULL CHECK(severity IN ('Low','Medium','High')), " +
-          +                    "verdict TEXT NOT NULL, closed INTEGER NOT NULL, notes TEXT NOT NULL, created INTEGER NOT NULL)")
-          TOOLBOX_DIFF
-      - name: Stage reviewed source diff, part 2 of 6
-        run: |
-          cat >> "$RUNNER_TEMP/toolbox.diff" <<'TOOLBOX_DIFF'
-          +                db.execSQL("INSERT INTO incidents VALUES(42,'Lab','Manual','High','False positive',1,'Legacy note',751)")
-          +                db.version = 1
-          +            }
-          +            IncidentStore(context, name).use { db ->
-          +                val prior = db.list().single()
-          +                assertEquals(Incident(42L, "Lab", "Manual", "High", "False positive", true, "Legacy note", 751L), prior)
-          +                db.save(Incident(title = "Review", severity = "Critical"))
-          +                assertEquals(listOf("Critical", "High"), db.list().map { it.severity })
-          +            }
-          +        } finally { context.deleteDatabase(name) }
-          +    }
-          +
-          +    @Test fun criticalFindingOpensRedactedDraft() {
-          +        val text = """
-          +            2026-01-04T00:01:00Z action=DENY src=192.0.2.5 dst=10.1.1.2 dpt=22 user=alex status=failed attempts=7
-          +            2026-01-04T00:02:00Z action=ALLOW src=192.0.2.5 dst=10.1.1.2 dpt=22 user=alex status=success
-          +            2026-01-04T00:03:00Z action=ALLOW src=10.1.1.2 dst=203.0.113.55 dpt=443 bytes_out=52428800
-          +        """.trimIndent()
-          +        fun tap(label: String) { screen.onNodeWithText(label).performScrollTo().performClick() }
-          +        tap("Investigate logs")
-          +        screen.onNodeWithTag("logInput").performTextReplacement(text)
-          +        tap("Analyze log")
-          +        screen.waitUntil(15000) { screen.onAllNodesWithTag("triage").fetchSemanticsNodes().isNotEmpty() }
-          +        screen.onNodeWithTag("triage").assertTextEquals("Critical priority")
-          +        screen.onNodeWithTag("coverage").assertTextEquals("3 / 3 lines classified")
-          +        screen.onNodeWithTag("outbound").assertTextContains("50.00 MiB", substring = true)
-          +        tap("Create incident")
-          +        screen.onNodeWithText("Critical").assertIsSelected()
-          +        screen.onNodeWithTag("caseNotes").assertTextContains("T1078", substring = true)
-          +    }
-          +}
-          diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-          index 03341f5..045b8ad 100644
-          --- a/app/src/main/AndroidManifest.xml
-          +++ b/app/src/main/AndroidManifest.xml
-          @@ -10 +10 @@
-          -        android:label="@string/app_name"
-          +        android:label="${toolboxLabel}"
-          @@ -18 +18 @@
-          -            android:label="@string/app_name"
-          +            android:label="${toolboxLabel}"
-          diff --git a/app/src/main/java/com/example/asciibinaryapp/Analysis.kt b/app/src/main/java/com/example/asciibinaryapp/Analysis.kt
-          index 7c0b075..684735e 100644
-          --- a/app/src/main/java/com/example/asciibinaryapp/Analysis.kt
-          +++ b/app/src/main/java/com/example/asciibinaryapp/Analysis.kt
-          @@ -14 +14,2 @@ data class LoginEvent(
-          -    val success: Boolean, val before: Int, val after: Int, val reported: Boolean = false
-          +    val success: Boolean, val before: Int, val after: Int, val reported: Boolean = false,
-          +    val destination: String? = null
-          @@ -37 +38,2 @@ data class Findings(
-          -    val events: List<LoginEvent>
-          +    val events: List<LoginEvent>,
-          +    val soc: SocEngine.Result
-          @@ -46 +48,7 @@ data class Findings(
-          -    val severity = when {
-          +    val matched = (soc.recognized + events.map { it.line }).size
-          +    val insufficient = matched * 2 < lines
-          +    val coverage = "$matched / $lines lines classified"
-          +    val transfer = if (soc.outboundBytes > 0) String.format(java.util.Locale.US,
-          +        "%,.0f bytes (%.2f MiB) in flagged outbound records", soc.outboundBytes.toDouble(),
-          +        soc.outboundBytes / 1048576.0) else null
-          +    private val loginLevel = when {
-          @@ -49 +56,0 @@ data class Findings(
-          -        events.isEmpty() -> "Unknown"
-          @@ -51,0 +59,7 @@ data class Findings(
-          +    private val lead = soc.signals.firstOrNull()?.takeIf {
-          +        SocEngine.rank(it.severity) >= SocEngine.rank(loginLevel)
-          +    }
-          +    val severity = when {
-          +        insufficient && loginLevel == "Low" && SocEngine.rank(soc.severity) <= 1 -> "Unknown"
-          +        else -> lead?.severity ?: loginLevel
-          +    }
-          @@ -52,0 +67,2 @@ data class Findings(
-          +        severity == "Unknown" -> "Insufficient detection coverage"
-          +        lead != null -> lead.title
-          @@ -55,2 +71 @@ data class Findings(
-          -        severity == "Medium" -> "Repeated authentication failures"
-          -        events.isEmpty() -> "No supported login events"
-          +        peak >= FAILURE_THRESHOLD -> "Repeated authentication failures"
-          @@ -60 +75,3 @@ data class Findings(
-          -        primary == null -> "No login pattern recognized. Check the format and supply one event per line."
-          +        severity == "Unknown" -> "Fewer than half the lines were recognized. Check the log format before drawing a conclusion."
-          +        lead != null -> lead.explanation
-          +        primary == null -> "No matching rule in the recognized data. Unclassified events still require review."
-          @@ -62 +79 @@ data class Findings(
-          -            "A success follows ${primary.before} failures with no identity. They could belong to different users. Verify the original records."
-          +            "A success follows ${primary.before} failures with no identity. Check whether the records belong to the same user."
-          @@ -69 +86 @@ data class Findings(
-          -            "Line ${primary.line} records a success after ${primary.before} failures for $basis. Possible account compromise needs verification."
-          +            "Line ${primary.line} records a success after ${primary.before} failures for $basis. Verify this login."
-          @@ -71,2 +88,2 @@ data class Findings(
-          -        severity == "Medium" -> "A counter reached $peak failures. No matching success followed that streak."
-          -        else -> "No sequence reached $FAILURE_THRESHOLD failures before a reset. Check coverage and events outside this sample."
-          +        peak >= FAILURE_THRESHOLD -> "A counter reached $peak failures. No matching success followed that streak."
-          +        else -> "No sequence reached $FAILURE_THRESHOLD failures before a reset. Check events outside this sample."
-          @@ -74,15 +91,11 @@ data class Findings(
-          -    val mapping = if (severity in listOf("Medium", "High"))
-          -        "MITRE ATT&CK · T1110 · Brute Force (suspected)" else null
-          -    val actions = buildList {
-          -        if (events.isEmpty()) {
-          -            add("Check the export format, log source and event order. Retry with the built-in sample.")
-          -        } else {
-          -            add("Check event times, source IP, account, device and MFA against the original logs.")
-          -            if (severity == "High") {
-          -                add("Confirm the login with the account owner. Inspect new sessions, privilege changes and activity after sign-in.")
-          -                add("If compromise is confirmed, escalate, revoke sessions and reset credentials under your response policy.")
-          -            } else if (severity == "Medium") {
-          -                add("Check for retries, expired credentials or a shared address. Look for later successes and related alerts.")
-          -            } else {
-          -                add("Review unrecognized lines and compare with normal activity before closing.")
-          -            }
-          +    val mapping = buildList<String> {
-          +        if (peak >= FAILURE_THRESHOLD) add("T1110")
-          +        soc.signals.map { it.mapping }.filter { it.isNotBlank() }.forEach { add(it) }
-          +    }.distinct().takeIf { it.isNotEmpty() }?.joinToString(" · ", prefix = "ATT&CK leads · ")
-          +    val actions = buildList<String> {
-          +        addAll(soc.signals.map { it.action }.distinct())
-          +        if (matched < lines) add("Review unsupported lines in the source export.")
-          +        if (events.isNotEmpty()) {
-          +            add("Verify event times, source, destination, account and MFA against the original records.")
-          +            if (escalations.isNotEmpty()) add("Confirm the login with the account owner and review subsequent sessions.")
-          +            else if (peak >= FAILURE_THRESHOLD) add("Check retries, expired credentials and shared gateways.")
-          @@ -90 +103,2 @@ data class Findings(
-          -    }
-          +        if (isEmpty()) add("Compare with normal activity and confirm the export covers the incident window.")
-          +    }.distinct()
-          @@ -92 +106 @@ data class Findings(
-          -    // No raw log, address, account, time or URL is persisted by default.
-          +    // Bounded case drafts contain counts, rule names and line numbers only.
-          @@ -95 +109 @@ data class Findings(
-          -        appendLine("$lines nonblank lines · $failures failures · $successes successes · $rate failure rate")
-          +        appendLine("$coverage · $failures failures · $successes successes · $rate failure rate")
-          @@ -97,0 +112 @@ data class Findings(
-          +        transfer?.let { appendLine(it) }
-          @@ -99 +114,2 @@ data class Findings(
-          -        if (events.any { it.reported }) appendLine("Includes user-reported totals, not individually verified events.")
-          +        if (events.any { it.reported }) appendLine("Includes reported totals, pending verification.")
-          +        if (soc.missingTimes > 0) appendLine("${soc.missingTimes} firewall rows lack usable timestamps.")
-          @@ -102,2 +118,4 @@ data class Findings(
-          -        actions.forEachIndexed { i, s -> appendLine("${i + 1}. $s") }
-          -    }.trimEnd()
-          +        soc.signals.take(7).forEach { appendLine("${it.title} · L${it.lines.take(5).joinToString(",")}") }
-          +        if (soc.signals.size > 7 || soc.omitted > 0) appendLine("Additional findings in the source analysis.")
-          +        actions.take(4).forEachIndexed { i, s -> appendLine("${i + 1}. $s") }
-          +    }.trimEnd().let { if (it.length <= 2000) it else it.take(1960) + "\nSummary shortened. Review the log." }
-          @@ -151 +169,2 @@ object Analysis {
-          -    private data class Identity(val ip: String?, val user: String?)
-          +    private data class Identity(val ip: String?, val user: String?, val host: String?)
-          +    private val destination = Regex("""(?i)\b(?:dst|dst_ip|dest_ip|host|computer|destination_ip)["']?\s*[:=]\s*["']?([a-z0-9._-]+)""")
-          @@ -157 +176 @@ object Analysis {
-          -        } else ips.firstOrNull()
-          +        } else if (destination.containsMatchIn(line)) null else ips.singleOrNull()
-          @@ -160 +179 @@ object Analysis {
-          -        return Identity(ip, user)
-          +        return Identity(ip, user, destination.find(line)?.groupValues?.get(1))
-          @@ -169,0 +189 @@ object Analysis {
-          +        val soc = SocEngine.inspect(text)
-          @@ -175,2 +195,10 @@ object Analysis {
-          -        var failures = 0
-          -        var successes = 0
-          +        var failures = soc.firewallFailures
-          +        var successes = soc.firewallSuccesses
-          +        for (record in soc.logins) {
-          +            val event = LoginEvent(record.line, record.time.ifBlank { null }, record.source,
-          +                record.user.ifBlank { null }, record.success, record.before, record.after,
-          +                record.aggregate, record.destination)
-          +            events.add(event)
-          +            if (event.escalated) followed.add(record.source)
-          +            if (event.after >= FAILURE_THRESHOLD) repeated.add(record.source)
-          +        }
-          @@ -183,0 +212,2 @@ object Analysis {
-          +            // A recognized firewall or HTTP row must never be reinterpreted as a second login.
-          +            if (index + 1 in soc.structured) continue
-          @@ -207 +237 @@ object Analysis {
-          -        return Findings(lines, failures, successes, repeated, followed, addresses, links, hashes, events)
-          +        return Findings(lines, failures, successes, repeated, followed, addresses, links, hashes, events, soc)
-          @@ -216 +246 @@ object Analysis {
-          -            !uri.host.isNullOrBlank() && uri.port <= 65535) {
-          +            !uri.host.isNullOrBlank() && (uri.port == -1 || uri.port in 1..65535) && !uri.rawAuthority.endsWith(":")) {
-          @@ -252,0 +283 @@ object Analysis {
-          +            check(n > 0) { "File provider stopped reading." }
-          @@ -259,0 +291 @@ object Analysis {
-          +        require(digest.length in listOf(64, 128) && digest.all { it in "0123456789abcdefABCDEF" })
-          diff --git a/app/src/main/java/com/example/asciibinaryapp/CaseScreens.kt b/app/src/main/java/com/example/asciibinaryapp/CaseScreens.kt
-          index 6478c76..79dc2a5 100644
-          --- a/app/src/main/java/com/example/asciibinaryapp/CaseScreens.kt
-          +++ b/app/src/main/java/com/example/asciibinaryapp/CaseScreens.kt
-          @@ -45 +45,2 @@ internal fun Register(items: List<Incident>, busy: Boolean, edit: (Incident) ->
-          -                    it.verdict.contains(query, true) || it.source.contains(query, true))
-          +                    it.verdict.contains(query, true) || it.source.contains(query, true) ||
-          +                    it.severity.contains(query, true) || it.id.toString() == query.removePrefix("#"))
-          diff --git a/app/src/main/java/com/example/asciibinaryapp/IncidentStore.kt b/app/src/main/java/com/example/asciibinaryapp/IncidentStore.kt
-          index e136e63..682922a 100644
-          --- a/app/src/main/java/com/example/asciibinaryapp/IncidentStore.kt
-          +++ b/app/src/main/java/com/example/asciibinaryapp/IncidentStore.kt
-          @@ -17 +17 @@ import java.util.TimeZone
-          -val severities = listOf("Low", "Medium", "High")
-          +val severities = listOf("Low", "Medium", "High", "Critical")
-          @@ -38 +38 @@ class IncidentStore(context: Context, name: String? = "incidents.db") :
-          -    SQLiteOpenHelper(context.applicationContext, name, null, 1) {
-          +    SQLiteOpenHelper(context.applicationContext, name, null, 2) {
-          @@ -43 +43 @@ class IncidentStore(context: Context, name: String? = "incidents.db") :
-          -                "severity TEXT NOT NULL CHECK(severity IN ('Low','Medium','High')), " +
-          +                "severity TEXT NOT NULL CHECK(severity IN ('Low','Medium','High','Critical')), " +
-          @@ -50 +50,9 @@ class IncidentStore(context: Context, name: String? = "incidents.db") :
-          -        error("A non-destructive database migration is required.")
-          +        check(oldVersion == 1 && newVersion == 2)
-          +        // SQLiteOpenHelper wraps upgrades in a transaction. Keep IDs and all existing case fields.
-          +        db.execSQL("ALTER TABLE incidents RENAME TO incidents_v1")
-          +        onCreate(db)
-          +        val fields = "id,title,source,severity,verdict,closed,notes,created"
-          +        db.execSQL("INSERT INTO incidents ($fields) SELECT $fields FROM incidents_v1")
-          +        db.execSQL("UPDATE sqlite_sequence SET seq=MAX(seq, COALESCE(" +
-          +            "(SELECT seq FROM sqlite_sequence WHERE name='incidents_v1'),0)) WHERE name='incidents'")
-          +        db.execSQL("DROP TABLE incidents_v1")
-          diff --git a/app/src/main/java/com/example/asciibinaryapp/SecurityTools.kt b/app/src/main/java/com/example/asciibinaryapp/SecurityTools.kt
-          index 259fdcf..5a942c2 100644
-          --- a/app/src/main/java/com/example/asciibinaryapp/SecurityTools.kt
-          +++ b/app/src/main/java/com/example/asciibinaryapp/SecurityTools.kt
-          @@ -47,0 +48 @@ internal fun readLog(input: InputStream): String {
-          +        require(count > 0) { "File provider stopped reading. Choose another copy." }
-          @@ -109 +110 @@ private fun InspectScreen(tool: Tool, demo: Boolean, onCase: (Incident) -> Unit)
-          TOOLBOX_DIFF
-      - name: Stage reviewed source diff, part 3 of 6
-        run: |
-          cat >> "$RUNNER_TEMP/toolbox.diff" <<'TOOLBOX_DIFF'
-          -    Hint(if (isLog) "Paste one event per line, oldest first. Five failures trigger review. A later success for the same identity raises the priority."
-          +    Hint(if (isLog) "Use one record per line. Firewall correlation uses timestamps. Paste other login records oldest first."
-          @@ -155 +155,0 @@ private fun SecurityReport(f: Findings, raw: String, create: () -> Unit) {
-          -    val matchedLines = remember(f) { f.events.distinctBy { it.line }.size }
-          @@ -158 +158 @@ private fun SecurityReport(f: Findings, raw: String, create: () -> Unit) {
-          -        "High" -> palette.errorContainer to palette.onErrorContainer
-          +        "Critical", "High" -> palette.errorContainer to palette.onErrorContainer
-          @@ -166 +166 @@ private fun SecurityReport(f: Findings, raw: String, create: () -> Unit) {
-          -            Text(if (f.events.isEmpty()) "Unable to classify" else f.severity + " priority",
-          +            Text(if (f.severity == "Unknown") "Unable to classify" else f.severity + " priority",
-          @@ -173,0 +174,12 @@ private fun SecurityReport(f: Findings, raw: String, create: () -> Unit) {
-          +        Text(f.coverage, Modifier.testTag("coverage"), fontWeight = FontWeight.Bold)
-          +        if (f.matched < f.lines) {
-          +            Text("${f.lines - f.matched} unclassified. Review those rows in the source file.",
-          +                color = if (f.insufficient) palette.error else palette.onSurfaceVariant)
-          +        }
-          +        if (f.soc.missingTimes > 0) {
-          +            Hint("${f.soc.missingTimes} firewall rows lack a valid timestamp with time zone. Time-based linking is unavailable for those rows.")
-          +        }
-          +        f.transfer?.let { Text(it, Modifier.testTag("outbound"), fontWeight = FontWeight.SemiBold) }
-          +    }
-          +    if (f.soc.signals.isNotEmpty()) SignalPanel(f.soc, raw)
-          +    if (f.events.isNotEmpty()) Panel {
-          @@ -187 +198,0 @@ private fun SecurityReport(f: Findings, raw: String, create: () -> Unit) {
-          -        Text("${f.lines} nonblank lines · ${f.lines - matchedLines} unclassified")
-          @@ -196,0 +208 @@ private fun SecurityReport(f: Findings, raw: String, create: () -> Unit) {
-          +                    "Destination  ${focus.destination ?: "Unavailable"}\n" +
-          @@ -201 +213 @@ private fun SecurityReport(f: Findings, raw: String, create: () -> Unit) {
-          -            Hint("Input order only. Check timestamps and shared IPs. The alert is a lead, not a confirmed compromise.")
-          +            Hint("Firewall events use timestamp order. Other logins use file order. Verify the source and account before attributing activity.")
-          @@ -208 +220 @@ private fun SecurityReport(f: Findings, raw: String, create: () -> Unit) {
-          -        if (f.events.isNotEmpty()) {
-          +        if (f.severity in severities && (f.events.isNotEmpty() || f.soc.signals.isNotEmpty())) {
-          @@ -214,0 +227,34 @@ private fun SecurityReport(f: Findings, raw: String, create: () -> Unit) {
-          +@Composable
-          +private fun SignalPanel(soc: SocEngine.Result, raw: String) {
-          +    var page by remember(soc) { mutableIntStateOf(0) }
-          +    var reveal by remember(soc) { mutableStateOf(false) }
-          +    val lines = remember(raw) { raw.lines() }
-          +    val pageSize = 6
-          +    val last = soc.signals.lastIndex / pageSize
-          +    Panel {
-          +        Text("Findings · ${soc.signals.size}", style = MaterialTheme.typography.titleMedium)
-          +        Hint("Ordered by priority. Line numbers refer to the original file. Raw evidence can contain sensitive data.")
-          +        if (soc.omitted > 0) Hint("${soc.omitted} additional findings omitted. Analyze a smaller range.")
-          +        TextButton({ reveal = !reveal }) { Text(if (reveal) "Hide evidence" else "Show evidence") }
-          +        soc.signals.drop(page * pageSize).take(pageSize).forEach { signal ->
-          +            HorizontalDivider()
-          +            Text(signal.title, fontWeight = FontWeight.SemiBold)
-          +            Hint(listOf(signal.severity, signal.confidence, signal.mapping).filter { it.isNotBlank() }.joinToString(" · "))
-          +            Text(signal.explanation, style = MaterialTheme.typography.bodyMedium)
-          +            Hint("Evidence lines: " + signal.lines.joinToString(", "))
-          +            if (reveal) {
-          +                SelectionContainer {
-          +                    Text(signal.lines.take(6).joinToString("\n") { n ->
-          +                        "L$n  " + lines[n - 1].take(512)
-          +                    }, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-          +                }
-          +                Hint("Preview limited to six lines and 512 characters per line.")
-          +            }
-          +        }
-          +        if (last > 0) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-          +            TextButton({ page--; reveal = false }, enabled = page > 0) { Text("Earlier findings") }
-          +            TextButton({ page++; reveal = false }, enabled = page < last) { Text("More findings") }
-          +        }
-          +    }
-          +}
-          +
-          @@ -240 +286 @@ private fun EventTrace(f: Findings, raw: String, focus: LoginEvent) {
-          -        Hint(listOfNotNull(item.time, item.ip, item.user).joinToString(" · ").ifEmpty { "No identifying fields" })
-          +        Hint(listOfNotNull(item.time, item.ip, item.destination, item.user).joinToString(" · ").ifEmpty { "No identifying fields" })
-          diff --git a/app/src/main/java/com/example/asciibinaryapp/SocEngine.java b/app/src/main/java/com/example/asciibinaryapp/SocEngine.java
-          new file mode 100644
-          index 0000000..49ce045
-          --- /dev/null
-          +++ b/app/src/main/java/com/example/asciibinaryapp/SocEngine.java
-          @@ -0,0 +1,379 @@
-          +package com.example.asciibinaryapp;
-          +
-          +import java.net.URLDecoder;
-          +import java.text.SimpleDateFormat;
-          +import java.text.ParsePosition;
-          +import java.util.*;
-          +import java.util.regex.*;
-          +
-          +/** Offline, bounded, evidence-based triage. No external lookups or active network requests. */
-          +public final class SocEngine {
-          +    private SocEngine() {}
-          +    private static final int WINDOW = 300;
-          +    private static final long LARGE_TRANSFER = 10L * 1024 * 1024;
-          +    private static final Pattern FIELD = Pattern.compile(
-          +        "(?i)(?:^|[\\s,{])[\"']?(@?[a-z][a-z0-9_-]*)[\"']?\\s*[:=]\\s*(?:\"([^\"\\r\\n]*)\"|'([^'\\r\\n]*)'|([^\\s,}]+))");
-          +    private static final Pattern ISO = Pattern.compile("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})");
-          +    private static final Pattern HTTP = Pattern.compile("^([0-9.]+)\\s+\\S+\\s+\\S+\\s+\\[[^\\]]+\\]\\s+\"(?:GET|POST|PUT|DELETE|HEAD|OPTIONS|PATCH)\\s+([^\\s\"]+)\\s+HTTP/[0-9.]+\"\\s+(\\d{3})(?:\\s|$)", Pattern.CASE_INSENSITIVE);
-          +    private static final Pattern SQL = Pattern.compile("(?i)\\bunion\\s+(?:all\\s+)?select\\b|['\"]\\s*or\\s+['\"]?\\d+\\s*=\\s*['\"]?\\d+");
-          +    private static final Pattern XSS = Pattern.compile("(?i)<\\s*script\\b|<[^<>]{1,512}\\bon(?:error|load)\\s*=");
-          +    private static final Pattern TRAVERSAL = Pattern.compile("(?:^|[/\\\\=])\\.\\.[/\\\\]");
-          +    public static final class Signal {
-          +        public final String title, severity, confidence, mapping, explanation, action;
-          +        public final List<Integer> lines;
-          +        Signal(String title, String severity, String confidence, String mapping, String explanation, String action, List<Integer> lines) {
-          +            this.title=title; this.severity=severity; this.confidence=confidence; this.mapping=mapping;
-          +            this.explanation=explanation; this.action=action;
-          +            this.lines=Collections.unmodifiableList(new ArrayList<>(lines));
-          +        }
-          +    }
-          +    /** A firewall login count keeps its original evidence line, even after chronological sorting. */
-          +    public static final class Login {
-          +        public final int line, before, after;
-          +        public final String source, destination, user, time;
-          +        public final boolean success, aggregate;
-          +        Login(Event e, int before, int after) {
-          +            this.line = e.line;
-          +            source = e.src;
-          +            destination = e.dst;
-          +            user = e.user;
-          +            time = e.stamp;
-          +            this.before = before;
-          +            this.after = after;
-          +            success = e.auth < 0;
-          +            aggregate = e.auth > 1;
-          +        }
-          +    }
-          +    public static final class Result {
-          +        public final List<Login> logins;
-          +        public final Set<Integer> structured;
-          +        public final int missingTimes;
-          +        public final int omitted;
-          +        public final List<Signal> signals;
-          +        public final Set<Integer> recognized;
-          +        public final String severity;
-          +        public final long outboundBytes;
-          +        public final int firewallFailures, firewallSuccesses;
-          +        Result(List<Signal> signals, Set<Integer> recognized, long outboundBytes, int failures, int successes,
-          +               List<Login> logins, Set<Integer> structured, int missingTimes) {
-          +            this.logins = Collections.unmodifiableList(logins);
-          +            this.structured = Collections.unmodifiableSet(structured);
-          +            this.missingTimes = missingTimes;
-          +            this.omitted = Math.max(0, signals.size() - 100);
-          +            if (omitted > 0) signals = signals.subList(0,100);
-          +            this.signals=Collections.unmodifiableList(new ArrayList<>(signals));
-          +            this.recognized=Collections.unmodifiableSet(new LinkedHashSet<>(recognized));
-          +            this.outboundBytes=outboundBytes; this.firewallFailures=failures; this.firewallSuccesses=successes;
-          +            String level="Unknown";
-          +            for(Signal signal:signals) if(rank(signal.severity)>rank(level)) level=signal.severity;
-          +            this.severity=level;
-          +        }
-          +    }
-          +    private static final class Event {
-          +        final int line; final Map<String,String> fields; final long time;
-          +        final String src,dst,user,action,rule,msg,stamp,protocol; final int port,auth;
-          +        Event(int i, String raw, Map<String,String> values) {
-          +            line = i;
-          +            fields = values;
-          +            Matcher match = ISO.matcher(raw);
-          +            stamp = match.find() ? match.group() : first(fields,"timestamp","time","@timestamp");
-          +            time = time(stamp);
-          +            src=ip(first(fields,"src","src_ip","source_ip","source","ipaddress"));
-          +            dst=ip(first(fields,"dst","dst_ip","dest_ip","destination_ip"));
-          +            String account = first(fields,"user","username","targetusername");
-          +            user = account.matches("(?i)-|unknown|null|n/a") ? "" : account;
-          +            protocol = first(fields,"proto","protocol").toUpperCase(Locale.ROOT);
-          +            action=first(fields,"action").toUpperCase(Locale.ROOT);
-          +            rule=first(fields,"rule"); msg=first(fields,"msg","message").toLowerCase(Locale.ROOT);
-          +            port=(int)number(first(fields,"dpt","dst_port","dest_port","dport"),65535);
-          +            auth = authentication(this);
-          +        }
-          +        boolean firewall(){return !src.isEmpty()&&!dst.isEmpty()&&port>0&&Arrays.asList("ALLOW","DENY","DROP","BLOCK","REJECT").contains(action);}
-          +        boolean allowed(){return "ALLOW".equals(action);}
-          +        boolean denied(){return Arrays.asList("DENY","DROP","BLOCK","REJECT").contains(action);}
-          +        String hostKey(){return src+"|"+dst;}
-          +        String authKey(){return hostKey()+"|"+port+"|"+user;}
-          +    }
-          +    // One physical record per row. Quoted CSV cells can contain commas and doubled quotes.
-          +    private static List<String> cells(String row) {
-          +        List<String> columns = new ArrayList<>();
-          +        StringBuilder cell = new StringBuilder();
-          +        boolean quoted = false, closed = false;
-          +        for (int i = 0; i < row.length(); i++) {
-          +            char c = row.charAt(i);
-          +            if (quoted && c == '"') {
-          +                if (i + 1 < row.length() && row.charAt(i + 1) == '"') {
-          +                    cell.append(c);
-          +                    i++;
-          +                } else {
-          +                    quoted = false;
-          +                    closed = true;
-          +                }
-          +            } else if (!quoted && c == ',') {
-          +                columns.add(cell.toString().trim());
-          +                cell.setLength(0);
-          +                closed = false;
-          +            } else if (!quoted && c == '"' && cell.length() == 0 && !closed) {
-          +                quoted = true;
-          +            } else if (closed || (!quoted && c == '"')) {
-          +                return Collections.emptyList();
-          +            } else {
-          +                cell.append(c);
-          +            }
-          +        }
-          +        if (quoted) return Collections.emptyList();
-          +        columns.add(cell.toString().trim());
-          +        return columns;
-          +    }
-          +
-          +    private static List<String> header(String line) {
-          +        List<String> columns = cells(line.toLowerCase(Locale.ROOT));
-          +        if (columns.size() < 2 || new HashSet<>(columns).size() != columns.size()) return null;
-          +        for (String key : columns) if (!key.matches("@?[a-z][a-z0-9_-]{0,48}")) return null;
-          +        if (columns.contains("action") && (columns.contains("dpt") || columns.contains("dst_port") ||
-          +            columns.contains("dport") || columns.contains("dest_port"))) return columns;
-          +        if (columns.contains("method") && (columns.contains("path") || columns.contains("uri"))) return columns;
-          +        return null;
-          +    }
-          +
-          +    private static Map<String,String> fields(String line){
-          +        Map<String,String> result=new LinkedHashMap<>(); Matcher m=FIELD.matcher(line);
-          +        while(m.find()) {
-          +            String v=m.group(2)!=null?m.group(2):m.group(3)!=null?m.group(3):m.group(4);
-          +            String k=m.group(1).toLowerCase(Locale.ROOT);
-          +            if(result.containsKey(k)&&!result.get(k).equals(v)) return Collections.emptyMap();
-          +            result.put(k,v);
-          +        }
-          +        return result;
-          +    }
-          +    private static String first(Map<String,String> m,String... keys){for(String k:keys){String v=m.get(k);if(v!=null)return v;}return "";}
-          +    private static String ip(String value){
-          +        String[] p=value.split("\\.",-1); if(p.length!=4)return "";
-          +        for(String n:p) if(!n.matches("0|[1-9][0-9]{0,2}")||Integer.parseInt(n)>255)return "";
-          +        return value;
-          +    }
-          +    private static long number(String s,long max){
-          +        if(!s.matches("[0-9]{1,19}"))return 0;
-          +        try{long n=Long.parseLong(s);return n<=max?n:0;}catch(NumberFormatException e){return 0;}
-          +    }
-          +    private static boolean internal(String ip){
-          +        if(ip.isEmpty())return false;
-          +        String[] p=ip.split("\\."); int a=Integer.parseInt(p[0]),b=Integer.parseInt(p[1]);
-          +        return a==10||a==172&&b>=16&&b<=31||a==192&&b==168;
-          +    }
-          +    private static boolean external(String value) {
-          +        if (value.isEmpty() || internal(value)) return false;
-          +        String[] parts = value.split("\\.");
-          TOOLBOX_DIFF
-      - name: Stage reviewed source diff, part 4 of 6
-        run: |
-          cat >> "$RUNNER_TEMP/toolbox.diff" <<'TOOLBOX_DIFF'
-          +        int first = Integer.parseInt(parts[0]), second = Integer.parseInt(parts[1]);
-          +        return first > 0 && first != 127 && first < 224 &&
-          +            !(first == 169 && second == 254) && !(first == 100 && second >= 64 && second <= 127);
-          +    }
-          +    private static long time(String raw){
-          +        Matcher m=ISO.matcher(raw); if(!m.matches())return -1;
-          +        String value=m.group().replaceFirst("\\.\\d+(?=Z|[+-])","");
-          +        if(value.endsWith("Z")) value=value.substring(0,value.length()-1)+"+00:00";
-          +        value=value.substring(0,value.length()-3)+value.substring(value.length()-2);
-          +        SimpleDateFormat f=new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ",Locale.ROOT);
-          +        f.setLenient(false); ParsePosition p=new ParsePosition(0); Date d=f.parse(value,p);
-          +        return d!=null&&p.getIndex()==value.length()?d.getTime()/1000:-1;
-          +    }
-          +    // Only correlate events with valid explicit timestamps; don't silently join unrelated untimed records.
-          +    private static boolean within(Event a,Event b){return a.time>=0&&b.time>=a.time&&b.time-a.time<=WINDOW;}
-          +    private static int authentication(Event e){
-          +        if(!e.firewall() || (!e.protocol.isEmpty() && !e.protocol.equals("TCP"))) return 0;
-          +        boolean auth=e.port==22||"ssh".equalsIgnoreCase(first(e.fields,"service"));
-          +        if(!auth)return 0;
-          +        if(e.denied()&&(e.msg.contains("brute force detected")||e.msg.contains("login failed")||e.msg.contains("authentication fail")||"failed".equalsIgnoreCase(first(e.fields,"status")))){
-          +            long attempts=number(first(e.fields,"attempts"),100000);
-          +            return e.fields.containsKey("attempts") ? (int) attempts : 1;
-          +        }
-          +        if(e.allowed() && !e.msg.matches(".*\\b(no|not|without|unsuccessful|denied|failed)\\b.*") &&
-          +            (e.msg.contains("login success") || e.msg.contains("accepted password") ||
-          +            "success".equalsIgnoreCase(first(e.fields,"status")))) return -1;
-          +        return 0;
-          +    }
-          +    public static int rank(String value){
-          +        switch(value){case "Critical":return 4;case "High":return 3;case "Medium":return 2;case "Low":return 1;default:return 0;}
-          +    }
-          +    private static List<Integer> lines(Event... events){List<Integer> out=new ArrayList<>();for(Event e:events)out.add(e.line);return out;}
-          +    private static void add(List<Signal> out,Set<String> seen,String key,String title,String severity,String confidence,String mapping,String detail,String action,List<Integer> evidence){
-          +        if(seen.add(key))out.add(new Signal(title,severity,confidence,mapping,detail,action,evidence));
-          +    }
-          +    private static List<Event> group(Map<String,List<Event>> groups,String key,Event e){
-          +        List<Event> list=groups.get(key);if(list==null){list=new ArrayList<>();groups.put(key,list);}
-          +        for(Iterator<Event> it=list.iterator();it.hasNext();)if(!within(it.next(),e))it.remove();
-          +        list.add(e);return list;
-          +    }
-          +    private static List<Integer> evidence(List<Event> events){
-          +        List<Integer> out=new ArrayList<>();for(Event e:events){if(out.size()==30)break;out.add(e.line);}return out;
-          +    }
-          +    public static Result inspect(String raw){
-          +        if(raw==null||raw.trim().isEmpty()||raw.length()>65536)throw new IllegalArgumentException("Enter up to 65,536 characters.");
-          +        List<Signal> out=new ArrayList<>();Set<String> seen=new HashSet<>();Set<Integer> recognized=new LinkedHashSet<>();
-          +        Map<String,List<Event>> scans=new HashMap<>(), logins=new HashMap<>(), sprays=new HashMap<>();
-          +        Map<String,Event> suspiciousAccess=new HashMap<>(), largeEgress=new HashMap<>();
-          +        List<Event> records=new ArrayList<>();String[] rawLines=raw.split("\\r\\n|\\r|\\n",-1);
-          +        List<Login> trace = new ArrayList<>();
-          +        Set<Integer> structured = new HashSet<>();
-          +        int missingTimes = 0;
-          +        List<String> columns = null;
-          +        boolean firstRow = true;
-          +        int failures=0,successes=0;long outbound=0;
-          +        for(int i=0;i<rawLines.length;i++){
-          +            String line = rawLines[i].trim();
-          +            if (line.isEmpty()) continue;
-          +            if (line.charAt(0) == '\uFEFF') line = line.substring(1);
-          +            if (firstRow) {
-          +                firstRow = false;
-          +                if (line.indexOf(',') >= 0) columns = header(line);
-          +                if (columns != null) {
-          +                    structured.add(i+1);
-          +                    continue;
-          +                }
-          +            }
-          +            Map<String,String> values;
-          +            if (columns != null) {
-          +                structured.add(i+1);
-          +                List<String> row = cells(line);
-          +                if (row.size() != columns.size()) continue;
-          +                values = new LinkedHashMap<>();
-          +                for (int c=0; c<columns.size(); c++) {
-          +                    if (!row.get(c).isEmpty()) values.put(columns.get(c), row.get(c));
-          +                }
-          +            } else {
-          +                if (line.startsWith("{") && !line.endsWith("}")) {
-          +                    structured.add(i+1);
-          +                    continue;
-          +                }
-          +                values = fields(line);
-          +            }
-          +            Event e = new Event(i+1,line,values);
-          +            boolean fw = e.firewall();
-          +            if (fw) {
-          +                structured.add(e.line);
-          +                if (e.fields.containsKey("attempts") && number(e.fields.get("attempts"),100000) == 0) continue;
-          +                String size = first(e.fields,"bytes_out","out_bytes","bytes_sent");
-          +                if (!size.isEmpty() && !size.equals("0") && number(size,Long.MAX_VALUE) == 0) continue;
-          +                recognized.add(e.line);
-          +                records.add(e);
-          +                if (e.time < 0) missingTimes++;
-          +                continue;
-          +            }
-          +            if ((e.fields.containsKey("dpt") || e.fields.containsKey("dst_port") ||
-          +                e.fields.containsKey("dest_port") || e.fields.containsKey("dport")) && !e.action.equals("LOGIN")) {
-          +                structured.add(e.line);
-          +                continue;
-          +            }
-          +            String id=first(e.fields,"eventid","event_id","eventcode");
-          +            String provider=first(e.fields,"provider","providername","source_name").toLowerCase(Locale.ROOT);
-          +            if (!provider.isEmpty() && !id.isEmpty()) {
-          +                boolean accepted = id.equals("1116") || id.equals("1117") ? provider.contains("defender")
-          +                    : id.equals("7045") ? provider.contains("service control manager")
-          +                    : provider.contains("security-auditing") || provider.equals("security") ||
-          +                      (id.equals("1102") && provider.contains("eventlog"));
-          +                if (!accepted) {
-          +                    structured.add(e.line);
-          +                    continue;
-          +                }
-          +            }
-          +            if(Arrays.asList("4624","4625","1102","4720","4728","4732","7045","4698","1116","1117","4719").contains(id)){
-          +                recognized.add(e.line);
-          +                String title=null,mapping=null,detail=null,action=null;
-          +                switch(id){
-          +                    case "1102":title="Audit log cleared";mapping="T1070.001";detail="Windows Security log-clear event.";action="Confirm authorized maintenance and preserve remaining logs.";break;
-          +                    case "4719":title="Audit policy changed";mapping="T1562.002";detail="Windows audit policy change event.";action="Review change ticket and audit settings.";break;
-          +                    case "4720":title="Account created";mapping="T1136";detail="Windows account creation event.";action="Validate account owner and authorization.";break;
-          +                    case "4728":case "4732":title="Group membership changed";mapping="T1098";detail="Account added to a Windows security group; privilege depends on group.";action="Review group privileges and approval.";break;
-          +                    case "7045":title="Service installed";mapping="T1543.003";detail="Windows service installation event.";action="Verify service binary, signer and change ticket.";break;
-          +                    case "4698":title="Scheduled task created";mapping="T1053.005";detail="Windows scheduled task creation event.";action="Inspect task owner, command and approved changes.";break;
-          +                    case "1116":title="Antimalware detection reported";mapping="";detail="Defender detection event; validate provider and threat.";action="Review Defender evidence and containment.";break;
-          +                    case "1117":title="Antimalware action reported";mapping="";detail="Defender action event; outcome needs verification.";action="Verify action result and endpoint health.";break;
-          +                }
-          +                if (title != null) structured.add(e.line);
-          +                if(title!=null)add(out,seen,"win:"+id+":"+e.line,title,id.equals("1102")||id.equals("1116")?"High":"Medium","Review required",mapping,detail,action,lines(e));
-          +            }
-          +            Matcher http=HTTP.matcher(line);
-          +            String request="";
-          +            if(http.find()&&!ip(http.group(1)).isEmpty()){recognized.add(e.line); structured.add(e.line); request=http.group(2);}
-          +            else if(first(e.fields,"method").matches("(?i)GET|POST|HEAD|PUT|PATCH|OPTIONS|DELETE")&&!first(e.fields,"path","uri","request_uri").isEmpty()&&
-          +                    first(e.fields,"status","status_code").matches("[1-5][0-9]{2}")){
-          +                recognized.add(e.line); structured.add(e.line); request=first(e.fields,"path","uri","request_uri");
-          +            }
-          +            if(!request.isEmpty()){
-          +                String decoded=request;try{decoded=URLDecoder.decode(request,"UTF-8");}catch(Exception ignored){}
-          +                String[] names={"SQL injection pattern","Script injection pattern","Path traversal pattern"};
-          +                Pattern[] patterns={SQL,XSS,TRAVERSAL};String[] maps={"T1190","T1190","T1190"};
-          +                for(int j=0;j<patterns.length;j++)if(patterns[j].matcher(decoded).find())
-          +                    add(out,seen,"web:"+j,names[j],"Medium","Suspected",maps[j],"Suspicious request target; response status does not prove exploitation.","Review web application and WAF logs; validate whether the request succeeded.",lines(e));
-          +            }
-          +        }
-          +        // Sort timestamped firewall events; keep original physical source line references.
-          +        Collections.sort(records,new Comparator<Event>(){public int compare(Event a,Event b){int c=Long.compare(a.time,b.time);return c!=0?c:Integer.compare(a.line,b.line);}});
-          +        for(Event e:records){
-          +            if(e.denied()){
-          +                List<Event> g=group(scans,e.hostKey(),e);
-          +                Map<Integer,Integer> ports=new LinkedHashMap<>();
-          +                for(Event p:g) ports.put(p.port,p.line);
-          +                if(ports.size()>=3)add(out,seen,"scan:"+e.hostKey(),"Port scanning suspected","Medium","Suspected","T1595",
-          +                   "At least three distinct denied destination ports from one source to one host in five minutes.","Review source baseline and firewall telemetry.",new ArrayList<>(ports.values()));
-          +            }
-          +            if (e.auth > 0) {
-          +                failures += e.auth;
-          +                List<Event> group = group(logins, e.authKey(), e);
-          +                int count = 0;
-          +                for (Event previous : group) count += previous.auth;
-          +                trace.add(new Login(e, count - e.auth, count));
-          +                if (count >= 5) add(out, seen, "brute:" + e.authKey(),
-          +                    "Repeated SSH authentication failures", "High", "Suspected brute force", "T1110",
-          +                    "At least five failures are recorded. Aggregate counts depend on the logging source.",
-          +                    "Validate individual failures against server logs and check for retries.", evidence(group));
-          +                if (!e.user.isEmpty()) {
-          +                    List<Event> attempts = group(sprays, e.hostKey() + "|" + e.port, e);
-          +                    Map<String, Integer> accounts = new LinkedHashMap<>();
-          +                    for (Event p : attempts) accounts.put(p.user, p.line);
-          +                    if (accounts.size() >= 5) add(out, seen, "spray:" + e.hostKey(),
-          +                        "Password spraying suspected", "Medium", "Suspected", "T1110.003",
-          +                        "One source targeted at least five accounts in five minutes. Password reuse is unknown.",
-          +                        "Check shared gateways and account lockouts.", new ArrayList<>(accounts.values()));
-          +                }
-          +            } else if (e.auth == -1) {
-          +                successes++;
-          +                List<Event> group = logins.remove(e.authKey());
-          +                int count = 0;
-          +                List<Integer> ids = new ArrayList<>();
-          +                if (group != null && !e.user.isEmpty()) {
-          +                    for (Event p : group) if (within(p, e)) {
-          +                        count += p.auth;
-          +                        if (ids.size() < 5) ids.add(p.line);
-          +                    }
-          +                }
-          +                trace.add(new Login(e, count, 0));
-          +                if (count >= 5) {
-          +                    ids.add(e.line);
-          +                    suspiciousAccess.put(e.dst,e);
-          +                    add(out,seen,"access:"+e.authKey(),"Successful login after failures","High","Suspected","T1078",
-          +                        "Reported authentication success after repeated failures for the same source, host, port and account.",
-          +                        "Confirm the SSH login against server authentication records and inspect active sessions.",ids);
-          +                }
-          +            }
-          +            long bytes=number(first(e.fields,"bytes_out","out_bytes","bytes_sent"),Long.MAX_VALUE);
-          +            if(e.allowed()&&internal(e.src)&&external(e.dst)&&bytes>=LARGE_TRANSFER){
-          +                outbound=outbound>Long.MAX_VALUE-bytes?Long.MAX_VALUE:outbound+bytes;
-          +                largeEgress.put(e.hostKey()+"|"+e.port+"|"+e.protocol,e);
-          +                add(out,seen,"egress:"+e.hostKey()+"|"+e.port+"|"+e.protocol,"Large outbound transfer","Medium","Suspected","TA0010",
-          +                    "At least 10 MiB sent in one allowed outbound record. The content and authorization are unknown.","Check flow, endpoint and DLP evidence; expected backups can be benign.",lines(e));
-          +                Event access=suspiciousAccess.get(e.src);
-          +                if(access!=null&&within(access,e))add(out,seen,"chain:"+e.src,"Suspected compromise with outbound transfer","Critical","Suspected","T1078 / TA0010",
-          TOOLBOX_DIFF
-      - name: Stage reviewed source diff, part 5 of 6
-        run: |
-          cat >> "$RUNNER_TEMP/toolbox.diff" <<'TOOLBOX_DIFF'
-          +                    "Reported SSH success after repeated failures, followed by a large outbound transfer from the same host within five minutes.","Escalate to incident response; verify login, preserve evidence, assess isolation and investigate transferred content.",lines(access,e));
-          +            }
-          +            if(e.denied()&&("IPS-AUTO".equalsIgnoreCase(e.rule)||e.msg.contains("ips") && e.msg.contains("connection terminated"))){
-          +                Event flow=largeEgress.get(e.hostKey()+"|"+e.port+"|"+e.protocol);
-          +                if(flow!=null&&within(flow,e))add(out,seen,"ips:"+e.hostKey()+"|"+e.port+"|"+e.protocol,"IPS intervention recorded","Medium","Observed","",
-          +                    "A blocked event matches the preceding large outbound flow by endpoints and port. Full containment is unknown.","Confirm the block and check for other active sessions.",lines(flow,e));
-          +                else add(out,seen,"ips-only:"+e.hostKey(),"IPS block recorded","Low","Observed","","Firewall/IPS block reported; preceding flow not established.","Review the original IPS alert.",lines(e));
-          +            }
-          +        }
-          +        Collections.sort(out,new Comparator<Signal>(){public int compare(Signal a,Signal b){return Integer.compare(rank(b.severity),rank(a.severity));}});
-          +        return new Result(out,recognized,outbound,failures,successes,trace,structured,missingTimes);
-          +    }
-          +}
-          diff --git a/app/src/main/java/com/example/asciibinaryapp/Workbench.kt b/app/src/main/java/com/example/asciibinaryapp/Workbench.kt
-          index 4856a76..675e1d8 100644
-          --- a/app/src/main/java/com/example/asciibinaryapp/Workbench.kt
-          +++ b/app/src/main/java/com/example/asciibinaryapp/Workbench.kt
-          @@ -31 +31 @@ internal enum class Tool(val title: String, val hint: String, val glyph: Glyph)
-          -    LOG("Log analysis", "Review login events in order", Glyph.File),
-          +    LOG("Log analysis", "Review logins, firewall and web activity", Glyph.File),
-          @@ -114 +114 @@ internal fun Workbench(lock: AppLock, dark: Boolean, onTheme: () -> Unit) {
-          -                            BrandBar(dark, onTheme, "Offline security toolkit")
-          +                            BrandBar(dark, onTheme, "Offline security toolkit · 3.0")
-          @@ -201 +201 @@ private fun Dashboard(
-          -                    "High risk" to cases.count { !it.closed && it.severity == "High" },
-          +                    "High risk" to cases.count { !it.closed && it.severity in listOf("High", "Critical") },
-          @@ -244,0 +245 @@ private fun Dashboard(
-          +                "Critical" -> Color(0xFFD33555)
-          diff --git a/app/src/test/java/com/example/asciibinaryapp/Toolbox3Test.kt b/app/src/test/java/com/example/asciibinaryapp/Toolbox3Test.kt
-          new file mode 100644
-          index 0000000..0c03c89
-          --- /dev/null
-          +++ b/app/src/test/java/com/example/asciibinaryapp/Toolbox3Test.kt
-          @@ -0,0 +1,80 @@
-          +package com.example.asciibinaryapp
-          +
-          +import org.junit.Assert.*
-          +import org.junit.Test
-          +
-          +class Toolbox3Test {
-          +    private fun regression() = checkNotNull(javaClass.getResourceAsStream("/dummy_firewall_breach.txt"))
-          +        .bufferedReader().use { it.readText() }
-          +
-          +    @Test fun firewallIncidentIsCorrelatedCountedAndRedacted() {
-          +        val report = Analysis.inspect(regression())
-          +        assertEquals("Critical", report.severity)
-          +        assertEquals(8, report.matched)
-          +        assertEquals(25, report.failures)
-          +        assertEquals(1, report.successes)
-          +        assertEquals("96.2%", report.rate)
-          +        assertEquals(52428800L, report.soc.outboundBytes)
-          +        assertEquals(25, report.peak)
-          +        assertEquals(6, report.primary?.line)
-          +        assertEquals(2, report.events.size)
-          +        assertTrue(report.summary.contains("50.00 MiB"))
-          +        assertTrue(report.summary.contains("IPS intervention"))
-          +        assertTrue(report.summary.contains("Port scanning"))
-          +        assertTrue(report.summary.length <= 2000)
-          +        listOf("training","10.20.30.8","203.0.113.119","198.51.100.90","10:01:00","LAB").forEach {
-          +            assertFalse(report.summary.contains(it))
-          +        }
-          +    }
-          +
-          +    @Test fun rejectLowConfidenceCleanVerdict() {
-          +        val result = Analysis.inspect("login success\n" + "unsupported payload\n".repeat(7))
-          +        assertEquals(1, result.matched)
-          +        assertEquals("Unknown", result.severity)
-          +        assertEquals("Insufficient detection coverage", result.alert)
-          +        assertEquals("Critical", Analysis.inspect(regression() + "\n" + "unknown\n".repeat(10)).severity)
-          +    }
-          +
-          +    @Test fun inputOrderAndLineReferences() {
-          +        val data = regression().trim().lines().reversed().joinToString("\r\n")
-          +        val report = Analysis.inspect(data)
-          +        assertEquals("Critical", report.severity)
-          +        assertEquals(3, report.primary?.line)
-          +        assertEquals(2, report.soc.signals.first().lines.last())
-          +    }
-          +
-          +    @Test fun unrelatedDestinationsNeverShareAnAuthCounter() {
-          +        val failed = "login failed src=192.0.2.17 user=a host=host1\n"
-          +        val result = Analysis.inspect(failed.repeat(6) + "login successful src=192.0.2.17 user=a host=host2")
-          +        assertTrue(result.escalations.isEmpty())
-          +    }
-          +
-          +    @Test fun webOnlySignalDoesNotReportBruteForce() {
-          +        val r = Analysis.inspect("method=GET path=/../test status=404")
-          +        assertEquals("Medium", r.severity)
-          +        assertTrue(r.events.isEmpty())
-          +        assertFalse(r.summary.contains("T1110"))
-          +    }
-          +
-          +    @Test fun noLoginByFirewallAllowOrRequestText() {
-          +        val r = Analysis.inspect("action=ALLOW src=192.0.2.19 dst=10.0.0.7 user=test dpt=22\n" +
-          +            "method=POST path=/login_failed status=403")
-          +        assertEquals(0, r.failures)
-          +        assertEquals(0, r.successes)
-          +        assertEquals(2, r.matched)
-          +        assertEquals("Low", r.severity)
-          +    }
-          +
-          +    @Test fun errorCasesOnOtherTools() {
-          +        for (url in listOf("https://example.org:0","https://example.org:","https://example.org:65536")) {
-          +            assertThrows(IllegalArgumentException::class.java) { Analysis.review(url) }
-          +        }
-          +        assertThrows(IllegalArgumentException::class.java) { Analysis.matches("","") }
-          +        assertThrows(IllegalStateException::class.java) {
-          +            Analysis.digest(object : java.io.InputStream() {
-          +                override fun read() = -1
-          +                override fun read(b: ByteArray, off: Int, len: Int) = 0
-          +            }, "SHA-256")
-          +        }
-          +    }
-          +}
-          diff --git a/app/src/test/resources/dummy_firewall_breach.txt b/app/src/test/resources/dummy_firewall_breach.txt
-          new file mode 100644
-          index 0000000..68d5170
-          --- /dev/null
-          +++ b/app/src/test/resources/dummy_firewall_breach.txt
-          @@ -0,0 +1,8 @@
-          +2026-02-11T10:00:00Z LAB action=ALLOW src=192.0.2.7 dst=10.20.30.8 dpt=443 proto=TCP
-          +2026-02-11T10:00:03Z LAB action=DENY src=203.0.113.119 dst=10.20.30.8 dpt=22 proto=TCP
-          +2026-02-11T10:00:04Z LAB action=DENY src=203.0.113.119 dst=10.20.30.8 dpt=445 proto=TCP
-          +2026-02-11T10:00:05Z LAB action=DENY src=203.0.113.119 dst=10.20.30.8 dpt=3389 proto=TCP
-          +2026-02-11T10:01:00Z LAB action=DENY src=203.0.113.119 dst=10.20.30.8 dpt=22 proto=TCP user=training attempts=25 msg="SSH brute force detected"
-          +2026-02-11T10:01:07Z LAB action=ALLOW src=203.0.113.119 dst=10.20.30.8 dpt=22 proto=TCP user=training msg="login success after repeated failures"
-          +2026-02-11T10:02:21Z LAB action=ALLOW src=10.20.30.8 dst=198.51.100.90 dpt=8443 proto=TCP bytes_out=52428800
-          +2026-02-11T10:03:04Z LAB action=BLOCK src=10.20.30.8 dst=198.51.100.90 dpt=8443 proto=TCP rule=IPS-AUTO
-          diff --git a/qa/SocRegression.java b/qa/SocRegression.java
-          new file mode 100644
-          index 0000000..d11a62b
-          --- /dev/null
-          +++ b/qa/SocRegression.java
-          @@ -0,0 +1,132 @@
-          +import com.example.asciibinaryapp.SocEngine;
-          +import com.example.asciibinaryapp.SocEngine.Result;
-          +import java.nio.file.*;
-          +import java.util.*;
-          +import java.util.function.Predicate;
-          +import java.util.stream.Collectors;
-          +
-          +/** Runs against the production Java source, with no Android mocks or testing libraries. */
-          +public final class SocRegression {
-          +    static int passed, failed;
-          +    static final String T = "2026-01-01T01:";
-          +    static final String F = T+"00:00Z action=DENY src=192.0.2.15 dst=10.1.2.3 dpt=22 proto=TCP user=alex status=failed attempts=7";
-          +    static final String S = T+"01:00Z action=ALLOW src=192.0.2.15 dst=10.1.2.3 dpt=22 proto=TCP user=alex status=success";
-          +    static final String B = T+"02:00Z action=ALLOW src=10.1.2.3 dst=203.0.113.2 dpt=443 proto=TCP bytes_out=10485760";
-          +    static final String I = T+"02:10Z action=BLOCK src=10.1.2.3 dst=203.0.113.2 dpt=443 proto=TCP rule=IPS-AUTO";
-          +    static final String CHAIN = F+"\n"+S+"\n"+B;
-          +    static boolean has(Result r,String phrase) { return r.signals.stream().anyMatch(s->s.title.contains(phrase)); }
-          +    static void test(String name, String input, Predicate<Result> assertion) {
-          +        try {
-          +            Result r=SocEngine.inspect(input);
-          +            if (!assertion.test(r)) throw new AssertionError(r.severity + " " +
-          +                r.signals.stream().map(s->s.title).collect(Collectors.joining(", ")));
-          +            passed++;
-          +            System.out.println("PASS  "+name);
-          +        } catch (Throwable e) { failed++; System.err.println("FAIL  "+name+" "+e); }
-          +    }
-          +    static void reject(String name, String data) {
-          +        try { SocEngine.inspect(data); failed++; System.err.println("FAIL  "+name); }
-          +        catch (IllegalArgumentException e) { passed++; System.out.println("PASS  "+name); }
-          +    }
-          +    static void noChain(String name,String sample) { test(name,sample,r->!has(r,"Suspected compromise")); }
-          +    static void critical(String name,String sample) { test(name,sample,r->"Critical".equals(r.severity)&&r.firewallFailures>=5&&r.firewallSuccesses==1); }
-          +    static String scan(String p){return T+"01:30Z src=192.0.2.5 dst=10.0.0.1 action=DENY dpt="+p;}
-          +    public static void main(String[] args) throws Exception {
-          +        if (args.length>0) {
-          +            String log=Files.readString(Paths.get(args[0]));
-          +            test("Firewall fixture, counts and source lines",log,r->r.firewallFailures==25 && r.firewallSuccesses==1 &&
-          +                r.recognized.size()==8 && r.outboundBytes==52428800L && r.logins.get(1).before==25 &&
-          +                r.signals.get(0).lines.equals(Arrays.asList(6,7)) && "Critical".equals(r.severity) &&
-          +                has(r,"IPS intervention") && has(r,"Port scanning") && has(r,"Repeated SSH") && has(r,"Successful login"));
-          +        }
-          +        critical("Independent fixture",CHAIN);
-          +        critical("Out of order records",B+"\n"+S+"\n"+F);
-          +        critical("CRLF",CHAIN.replace("\n","\r\n"));
-          +        critical("CR only",CHAIN.replace("\n","\r"));
-          +        critical("UTF8 BOM","\ufeff"+CHAIN);
-          +        critical("Five minute login boundary",CHAIN.replace("01:00:00Z","00:56:00Z"));
-          +        critical("Five minute transfer boundary",CHAIN.replace("01:02:00Z","01:06:00Z"));
-          +        critical("Failure count threshold",CHAIN.replace("attempts=7","attempts=5"));
-          +        critical("Timezone normalization",CHAIN.replace("01:00:00Z","06:30:00+05:30"));
-          +        critical("Fractional timestamps",CHAIN.replace("00Z","00.123Z"));
-          +        critical("Lowercase actions",CHAIN.toLowerCase(Locale.ROOT).replace("t01:","T01:").replace("z ","Z "));
-          +        critical("Alias fields",CHAIN.replace("src=","src_ip=").replace("dst=","dst_ip=").replace("dpt=","dst_port=").replace("bytes_out","bytes_sent"));
-          +        critical("Nonstandard SSH port with explicit service",CHAIN.replace("dpt=22","dpt=2222 service=ssh"));
-          +        critical("Repeated failures instead of aggregate",(F.replace(" attempts=7","")+"\n").repeat(5)+S+"\n"+B);
-          +        noChain("Different user",F+"\n"+S.replace("alex","guest")+"\n"+B);
-          +        noChain("Different login source",F+"\n"+S.replace(".15 ",".16 ")+"\n"+B);
-          +        noChain("Different login target",F+"\n"+S.replace(".3 ",".4 ")+"\n"+B);
-          +        noChain("Different egress source",F+"\n"+S+"\n"+B.replace(".3 ",".4 "));
-          +        noChain("Different login port",F+"\n"+S.replace("dpt=22","dpt=2222 service=ssh")+"\n"+B);
-          +        noChain("Missing user",CHAIN.replace(" user=alex",""));
-          +        noChain("Placeholder account",CHAIN.replace("alex","unknown"));
-          +        noChain("SSH over wrong protocol",CHAIN.replace("TCP","UDP"));
-          +        noChain("Plain ALLOW",CHAIN.replace("status=success",""));
-          +        noChain("No confirmed login",CHAIN.replace("status=success","msg=\"no login success\""));
-          +        noChain("Inbound only",F+"\n"+S);
-          +        noChain("No login",F+"\n"+B);
-          +        noChain("No failures",S+"\n"+B);
-          +        noChain("Insufficient failures",CHAIN.replace("attempts=7","attempts=4"));
-          +        noChain("Too few outbound bytes",CHAIN.replace("10485760","10485759"));
-          +        noChain("Late login",CHAIN.replace("01:00:00Z","00:55:59Z"));
-          +        noChain("Late transfer",CHAIN.replace("01:02:00Z","01:06:01Z"));
-          +        noChain("Transfer predates login",CHAIN.replace("01:02:00Z","00:59:29Z"));
-          +        noChain("Invalid month",CHAIN.replace("2026-01-01","2026-13-01"));
-          +        noChain("Missing offset",CHAIN.replace("Z "," "));
-          +        noChain("Missing times",CHAIN.replaceAll("2026-01-01T[^ ]* ",""));
-          +        noChain("Denied transfer",F+"\n"+S+"\n"+B.replace("ALLOW","DENY"));
-          +        noChain("Success reset",F+"\n"+S+"\n"+S.replace("01:01:00","01:05:00")+"\n"+B.replace("01:02:00","01:06:01"));
-          +        for(String dst: List.of("10.3.1.5","172.16.1.1","172.31.1.2","192.168.0.1","127.0.0.1","0.0.0.0","169.254.1.3","100.64.0.1","100.127.7.2","224.0.0.1","255.255.255.255"))
-          +            test("Excluded destination "+dst,B.replace("203.0.113.2",dst),r->r.outboundBytes==0);
-          +        for(String addr:List.of("10.5.4.3","172.16.0.7","172.31.255.20","192.168.2.3"))
-          +            test("Private source "+addr,B.replace("10.1.2.3",addr),r->r.outboundBytes==10485760L);
-          +        for(String addr:List.of("172.15.255.255","172.32.0.1","192.167.0.2","192.169.1.3","203.0.113.2"))
-          +            test("Nonprivate source "+addr,B.replace("10.1.2.3",addr),r->r.outboundBytes==0);
-          +        for (String x :List.of("0","-3","junk","1.0","100001","9223372036854775808","1e4"))
-          +            test("Reject invalid attempts "+x,F.replace("attempts=7","attempts="+x),r->r.firewallFailures==0&&r.recognized.isEmpty());
-          +        for (String x :List.of("-1","NaN","10485760.5","1e9","9223372036854775808"))
-          +            test("Reject invalid byte count "+x,B.replace("10485760",x),r->r.outboundBytes==0&&r.recognized.isEmpty());
-          TOOLBOX_DIFF
-      - name: Stage reviewed source diff, part 6 of 6
-        run: |
-          cat >> "$RUNNER_TEMP/toolbox.diff" <<'TOOLBOX_DIFF'
-          +        for (String invalid:List.of("256.0.0.1","-1.1.1.1","10.0.0","10.000.3.3","10.1.1.1.1","::1"))
-          +            test("Invalid or unsupported source "+invalid,F.replace("192.0.2.15",invalid),r->r.recognized.isEmpty());
-          +        for (String port:List.of("65536","-1","0","test"))
-          +            test("Invalid port "+port,scan(port),r->r.recognized.isEmpty());
-          +        test("Scan 3 ports",scan("1")+"\n"+scan("80")+"\n"+scan("65535"),r->has(r,"Port scanning"));
-          +        test("Same port repeated",(scan("80")+"\n").repeat(9),r->!has(r,"Port scanning"));
-          +        test("Two ports",scan("1")+"\n"+scan("2"),r->!has(r,"Port scanning"));
-          +        test("Different targets",scan("1")+"\n"+scan("2")+"\n"+scan("3").replace("10.0.0.1","10.0.0.4"),r->!has(r,"Port scanning"));
-          +        test("Scan outside window",scan("1")+"\n"+scan("2")+"\n"+scan("3").replace("01:30","06:31"),r->!has(r,"Port scanning"));
-          +        test("Unrelated IPS block",I,r->has(r,"IPS block")&&!has(r,"intervention"));
-          +        test("IPS matching flow",B+"\n"+I,r->has(r,"IPS intervention"));
-          +        test("IPS wrong target",B+"\n"+I.replace(".2 ",".6 "),r->!has(r,"intervention"));
-          +        test("IPS wrong protocol",B+"\n"+I.replace("TCP","UDP"),r->!has(r,"intervention"));
-          +        test("IPS wrong port",B+"\n"+I.replace("443","444"),r->!has(r,"intervention"));
-          +        test("No automatic compromise from transfer",B,r->r.severity.equals("Medium"));
-          +        test("Repeated volume sum",B+"\n"+B,r->r.outboundBytes==20971520);
-          +        String spray="";
-          +        for(int i=0;i<5;i++)spray+=F.replace("alex","demo"+i).replace("attempts=7","attempts=1")+"\n";
-          +        test("Spray five accounts",spray,r->has(r,"spraying"));
-          +        test("Spray below five distinct users",spray.replace("demo4","demo1"),r->!has(r,"spraying"));
-          +        for (String id:List.of("1102","4719","4720","4728","4732","7045","4698","1116","1117")){
-          +            test("Windows event "+id,"EventID="+id,r->r.signals.size()==1&&r.recognized.size()==1);
-          +            test("Unrelated provider "+id,"EventID="+id+" provider=unrelated",r->r.signals.isEmpty()&&r.recognized.isEmpty());
-          +        }
-          +        test("Unrecognized log","backup successful",r->r.recognized.isEmpty());
-          +        test("Unsupported event ID","EventID=333",r->r.recognized.isEmpty());
-          +        test("HTTP normal","method=GET path=/hello status=200",r->r.signals.isEmpty() && r.recognized.size()==1);
-          +        test("HTTP access log","192.0.2.5 - - [01/Jan/2026:00:00:00 +0000] \"GET /index.html HTTP/1.1\" 200 42",r->r.recognized.size()==1);
-          +        test("HTTP directory pattern","method=GET path=/../example status=403",r->has(r,"traversal"));
-          +        test("HTTP script marker","method=GET path=/%3Cscript%3E status=400",r->has(r,"Script"));
-          +        test("HTTP query marker","method=GET path=/search?q=union%20select status=403",r->has(r,"SQL"));
-          +        test("HTTP malformed escape","method=GET path=/%ZZ status=404",r->r.signals.isEmpty());
-          +        test("CSV headers and quoted value","src,dst,action,dpt,bytes_out,msg\n10.1.2.3,203.0.113.2,ALLOW,443,10485760,\"A, B\"",r->r.outboundBytes==10485760&&r.recognized.contains(2));
-          +        test("CSV malformed quote","method,path,status\nGET,\"/hello,200",r->r.recognized.isEmpty());
-          +        test("Flat JSON","{\"action\":\"DENY\",\"src\":\"192.0.2.7\",\"dst\":\"10.0.0.7\",\"dpt\":22,\"attempts\":25,\"status\":\"failed\"}",r->r.firewallFailures==25);
-          +        test("Unclosed JSON","{\"eventid\":1102",r->r.recognized.isEmpty());
-          +        test("Conflicting duplicate action",B+" action=DENY",r->r.recognized.isEmpty());
-          +        test("Critical survives display limit","EventID=4720\n".repeat(105)+CHAIN,r->r.signals.size()==100&&r.omitted>0&&r.severity.equals("Critical"));
-          +        test("Maximum input length","x".repeat(65536),r->r.recognized.isEmpty());
-          +        reject("Oversized input","x".repeat(65537));reject("Blank input"," \t\n");reject("Null input",null);
-          +        System.out.println("Passed "+passed+" / "+(passed+failed));
-          +        if(failed!=0) System.exit(1);
-          +    }
-          +}
-          diff --git a/qa/run.sh b/qa/run.sh
-          new file mode 100644
-          index 0000000..65967d8
-          --- /dev/null
-          +++ b/qa/run.sh
-          @@ -0,0 +1,8 @@
-          +#!/bin/sh
-          +set -eu
-          +cd "$(dirname "$0")/.."
-          +out=$(mktemp -d)
-          +trap 'rm -rf "$out"' EXIT
-          +java -m jdk.compiler/com.sun.tools.javac.Main -source 11 -target 11 -Xlint:-options -d "$out" \
-          +  app/src/main/java/com/example/asciibinaryapp/SocEngine.java qa/SocRegression.java
-          +java -cp "$out" SocRegression "${1:-app/src/test/resources/dummy_firewall_breach.txt}"
-          TOOLBOX_DIFF
-      - name: Verify file contents, commit only the reviewed source, and update toolbox-3.0
+          python3 - <<'PY'
+          import pathlib
+          import xml.etree.ElementTree as ET
+
+          for report in pathlib.Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml"):
+              test = ET.parse(report).getroot()
+              print(test.get('name'), {k: test.get(k) for k in ('tests', 'failures', 'errors', 'skipped')})
+          PY
+      - name: Verify the installable debug APK
+        if: (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/toolbox-3.0') && github.event_name != 'pull_request'
         run: |
           set -euo pipefail
-          cd "$GITHUB_WORKSPACE"
-          echo "2e094720968e0079e254c42cf5e11df20cf165dcfe9755e8b10acbd34b26bc01  $RUNNER_TEMP/toolbox.diff" | sha256sum --check -
-          git apply --index --unidiff-zero "$RUNNER_TEMP/toolbox.diff"
-          git diff --cached --check
-          git diff --cached --stat
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Implement Toolbox 3.0 offline SOC analysis, case migration and regression suite"
-          git push origin HEAD:refs/heads/toolbox-3.0
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          cp app/build/outputs/apk/debug/app-debug.apk Toolbox-3.0-debug.apk
+          "$tools/apksigner" verify --verbose --print-certs Toolbox-3.0-debug.apk
+          "$tools/aapt" dump badging Toolbox-3.0-debug.apk > "$RUNNER_TEMP/toolbox-badging.txt"
+          grep -F "package: name='com.example.asciibinaryapp.v3'" "$RUNNER_TEMP/toolbox-badging.txt"
+          grep -Fx "application-label:'Toolbox 3.0'" "$RUNNER_TEMP/toolbox-badging.txt"
+          grep -E '^(sdkVersion:|targetSdkVersion:|application-label:|launchable-activity:)' "$RUNNER_TEMP/toolbox-badging.txt"
+          grep -F "versionName='3.0'" "$RUNNER_TEMP/toolbox-badging.txt"
+          grep -F "versionCode='5'" "$RUNNER_TEMP/toolbox-badging.txt"
+          sha256sum Toolbox-3.0-debug.apk
+      - name: Save the APK for phone testing
+        if: (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/toolbox-3.0') && github.event_name != 'pull_request'
+        id: apk
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: Toolbox-3.0-debug.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 90
+      - name: Add the verified APK to the run summary
+        if: steps.apk.outcome == 'success'
+        env:
+          APK_URL: ${{ steps.apk.outputs.artifact-url }}
+          ARTIFACT_DIGEST: ${{ steps.apk.outputs.artifact-digest }}
+        run: |
+          checksum=$(sha256sum Toolbox-3.0-debug.apk | cut -d' ' -f1)
+          test "$checksum" = "${ARTIFACT_DIGEST#sha256:}"
+          {
+            echo "### Toolbox for Android"
+            echo "[Download Toolbox-3.0-debug.apk]($APK_URL) · Debug build for testing"
+            echo
+            echo "SHA-256: `$checksum`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  device:
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/toolbox-3.0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Run Compose tests on Android 15
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+          image="system-images;android-35;google_apis;x86_64"
+          sdkmanager --install "emulator" "platform-tools" "$image" >/dev/null
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd -n toolbox -k "$image" -d pixel_6 -p "$ANDROID_AVD_HOME/toolbox.avd" <<< no
+          test -s "$ANDROID_AVD_HOME/toolbox.avd/config.ini"
+          if [[ ! -s "$ANDROID_AVD_HOME/toolbox.ini" ]]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' \
+              "$ANDROID_AVD_HOME/toolbox.avd" > "$ANDROID_AVD_HOME/toolbox.ini"
+          fi
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx toolbox
+          if [[ ! -w /dev/kvm ]]; then
+            sudo chgrp "$(id -gn)" /dev/kvm
+            sudo chmod g+rw /dev/kvm
+          fi
+          "$ANDROID_HOME/emulator/emulator" -avd toolbox -no-window -no-audio -no-boot-anim \
+            -no-snapshot -gpu swiftshader_indirect -no-metrics > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'adb emu kill || true' EXIT
+          for attempt in {1..90}; do
+            kill -0 "$emulator_pid" || { tail -50 "$RUNNER_TEMP/emulator.log"; exit 1; }
+            if adb devices | grep -q '^emulator-'; then break; fi
+            sleep 2
+          done
+          timeout 30 adb wait-for-device || { tail -50 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          adb shell input keyevent 82
+          sh ./gradlew --no-daemon :app:assembleDebug :app:connectedDebugAndroidTest
+          adb install -r app/build/outputs/apk/debug/app-debug.apk
+          adb shell am start -W -n com.example.asciibinaryapp.v3/com.example.asciibinaryapp.MainActivity
+          timeout 25 bash -c 'until adb shell uiautomator dump /sdcard/toolbox.xml >/dev/null && adb shell cat /sdcard/toolbox.xml | grep -q "Try example"; do sleep 1; done'
+          adb exec-out screencap -p > Toolbox.png
+      - name: Save the emulator preview
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: Toolbox.png
+          archive: false
+          retention-days: 7
+      - name: Upload device test reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compose-reports
+          path: app/build/reports/androidTests/connected/
+          retention-days: 7
