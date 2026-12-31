@@ -1,6 +1,8 @@
 <h1 align="center">🧰 Toolbox 3.0</h1>
 
-<p align="center"><a href="https://raj-kumar-soc-portfolio.adorablemarch128.chatgpt.site/#toolbox"><strong>View Toolbox 3.0 on my portfolio</strong></a></p>
+<p align="center"><a href="https://picachu7048.github.io/#toolbox"><strong>View Toolbox 3.0 on my portfolio</strong></a></p>
+
+<p align="center"><strong>Medium</strong> &nbsp;·&nbsp; <a href="https://medium.com/@picachuarmy199114/why-a-50-mib-transfer-turned-critical-in-my-android-soc-lab-42ad28901999">Why a 50 MiB Transfer Turned Critical in My Android SOC Lab</a></p>
 
 <p align="center">
   <strong>Offline Android toolkit for SOC training</strong><br>
